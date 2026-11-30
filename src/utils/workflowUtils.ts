@@ -638,3 +638,48 @@ export function comparePayrollRuns(
     headcountDelta: current.employeeCount - prevCount,
   };
 }
+
+
+/** Monthly paid-leave accrual: one twelfth of the annual policy entitlement per month.
+ * Carry-forward remains visible and is applied at annual rollover according to policy.
+ */
+export function accrueMonthlyPaidLeave(
+  balance: LeaveBalance,
+  policy: LeavePolicySettings,
+  targetYear: number,
+  targetMonth: number,
+): LeaveBalance {
+  const month = Math.max(1, Math.min(12, Math.floor(targetMonth)));
+  const monthlyCredit = Math.max(0, Number(policy.paidAnnual ?? 12)) / 12;
+  const carryLimit = Math.max(0, Number(policy.maxCarryForwardPaid ?? 10));
+  const carryEnabled = policy.carryForwardEnabled !== false;
+  let carry = Math.max(0, Number(balance.carriedForwardDays || 0));
+  let paidUsed = Math.max(0, Number(balance.paidUsed || 0));
+  let casualUsed = Math.max(0, Number(balance.casualUsed || 0));
+  let sickUsed = Math.max(0, Number(balance.sickUsed || 0));
+  let emergencyUsed = Math.max(0, Number(balance.emergencyUsed || 0));
+  let unpaidUsed = Math.max(0, Number(balance.unpaidUsed || 0));
+  if (Number(balance.year || targetYear) < targetYear) {
+    const unused = Math.max(0, Number(balance.paidTotal || 0) - paidUsed);
+    carry = carryEnabled ? Math.min(unused, carryLimit) : 0;
+    paidUsed = 0; casualUsed = 0; sickUsed = 0; emergencyUsed = 0; unpaidUsed = 0;
+  }
+  const earned = carry + monthlyCredit * month;
+  const total = Math.max(paidUsed, earned);
+  return {
+    ...balance,
+    year: targetYear,
+    casualTotal: Math.max(0, Number(policy.casualAnnual ?? 12)),
+    casualUsed,
+    sickTotal: Math.max(0, Number(policy.sickAnnual ?? 10)),
+    sickUsed,
+    paidTotal: total,
+    paidUsed,
+    emergencyTotal: Math.max(0, Number(policy.emergencyAnnual ?? 5)),
+    emergencyUsed,
+    unpaidUsed,
+    carriedForwardDays: carry,
+    lastResetYear: targetYear,
+    paidAccruedThroughMonth: month,
+  };
+}
