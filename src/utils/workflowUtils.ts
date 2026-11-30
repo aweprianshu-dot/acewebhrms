@@ -659,12 +659,16 @@ export function accrueMonthlyPaidLeave(
   let sickUsed = Math.max(0, Number(balance.sickUsed || 0));
   let emergencyUsed = Math.max(0, Number(balance.emergencyUsed || 0));
   let unpaidUsed = Math.max(0, Number(balance.unpaidUsed || 0));
+  let legacyUnused = 0;
   if (Number(balance.year || targetYear) < targetYear) {
     const unused = Math.max(0, Number(balance.paidTotal || 0) - paidUsed);
     carry = carryEnabled ? Math.min(unused, carryLimit) : 0;
     paidUsed = 0; casualUsed = 0; sickUsed = 0; emergencyUsed = 0; unpaidUsed = 0;
+  } else if (balance.paidAccruedThroughMonth === undefined) {
+    // Preserve the unused legacy annual allotment during the one-time migration.
+    legacyUnused = Math.max(0, Number(balance.paidTotal || 0) - paidUsed);
   }
-  const earned = carry + monthlyCredit * month;
+  const earned = carry + legacyUnused + monthlyCredit * month;
   const total = Math.max(paidUsed, earned);
   return {
     ...balance,
