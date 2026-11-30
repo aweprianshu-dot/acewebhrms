@@ -53,6 +53,8 @@ export const MonitoringModule: React.FC = () => {
   // Inline signed-URL screenshot viewer modal (avoids window.open popup/iframe blocks)
   const [viewerSnapshot, setViewerSnapshot] = useState<Snapshot | null>(null);
   const [viewerUrl, setViewerUrl] = useState<string>('');
+  const [expandedEmployees, setExpandedEmployees] = useState<Set<string>>(new Set());
+  const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!canView) {
@@ -131,6 +133,28 @@ export const MonitoringModule: React.FC = () => {
       return matchesDate && matchesText;
     });
   }, [snapshots, filter, dateFilter]);
+
+  const employeeFolders = useMemo(() => {
+    const employees = new Map<string, { uid: string; employeeName: string; dates: Map<string, Snapshot[]> }>();
+    visible.forEach((snapshot) => {
+      const uid = snapshot.uid || 'unknown';
+      if (!employees.has(uid)) {
+        employees.set(uid, { uid, employeeName: snapshot.employeeName || 'Employee name unavailable', dates: new Map() });
+      }
+      const employee = employees.get(uid)!;
+      const date = snapshot.date || (snapshot.capturedAt ? snapshot.capturedAt.slice(0, 10) : 'Unknown date');
+      if (!employee.dates.has(date)) employee.dates.set(date, []);
+      employee.dates.get(date)!.push(snapshot);
+    });
+    return [...employees.values()]
+      .sort((a, b) => a.employeeName.localeCompare(b.employeeName))
+      .map((employee) => ({
+        ...employee,
+        dates: [...employee.dates.entries()]
+          .sort((a, b) => b[0].localeCompare(a[0]))
+          .map(([date, rows]) => ({ date, rows: rows.sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)) })),
+      }));
+  }, [visible]);
 
   const analytics = useMemo(() => {
     const apps = new Map<string, number>();
@@ -391,42 +415,100 @@ export const MonitoringModule: React.FC = () => {
           No screenshots match your current filters or team scope.
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {visible.map((row) => (
-            <article key={row.id} className="rounded-2xl border border-[#343A46] bg-[#151922] p-4 flex flex-col justify-between">
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-semibold text-sm text-[#FFFFFF]">{row.employeeName}</div>
-                  <span className="text-[11px] font-mono text-[#A1A1AA]">{row.date}</span>
-                </div>
-                <div className="text-xs text-[#FF8B5B] font-medium mt-2">{row.activeApp || 'Unknown app'}</div>
-                <p className="text-xs text-[#A1A1AA] mt-1 line-clamp-2">{row.windowTitle || 'No window title captured'}</p>
-                <div className="grid grid-cols-2 gap-2 mt-3">
-                  <div className="rounded-lg bg-[#0B0D12] border border-[#292D36] p-2">
-                    <div className="text-[10px] text-[#A1A1AA]">Activity</div>
-                    <div className="text-sm font-semibold text-[#FFFFFF]">{row.activityPercent}%</div>
-                  </div>
-                  <div className="rounded-lg bg-[#0B0D12] border border-[#292D36] p-2">
-                    <div className="text-[10px] text-[#A1A1AA]">Idle</div>
-                    <div className="text-sm font-semibold text-[#FFFFFF]">{Math.floor((row.idleSeconds || 0) / 60)}m</div>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center justify-between mt-3 pt-2 border-t border-[#292D36]">
-                <span className="text-[10px] text-[#A1A1AA]">{new Date(row.capturedAt).toLocaleString()}</span>
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-[#FFFFFF]">Employee screenshot folders</h2>
+            <span className="text-xs text-[#A1A1AA]">{employeeFolders.length} employee folder(s)</span>
+          </div>
+          {employeeFolders.map((employee) => {
+            const employeeOpen = expandedEmployees.has(employee.uid);
+            const screenshotCount = employee.dates.reduce((sum, day) => sum + day.rows.length, 0);
+            return (
+              <article key={employee.uid} className="rounded-xl border border-[#343A46] bg-[#151922] overflow-hidden">
                 <button
                   type="button"
-                  disabled={opening === row.id}
-                  onClick={() => void openSnapshot(row)}
-                  className="ace-btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                  onClick={() => setExpandedEmployees((current) => {
+                    const next = new Set(current);
+                    if (next.has(employee.uid)) next.delete(employee.uid); else next.add(employee.uid);
+                    return next;
+                  })}
+                  className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-[#1B1F28]"
+                  aria-expanded={employeeOpen}
                 >
-                  <Eye size={12} />
-                  {opening === row.id ? 'Loading…' : 'View'}
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-sm text-white">{employee.employeeName}</span>
+                    <span className="block text-[11px] text-[#A1A1AA]">{employee.uid}</span>
+                  </span>
+                  <span className="flex items-center gap-3 shrink-0 text-xs text-[#A1A1AA]">
+                    {employee.dates.length} date(s) · {screenshotCount} screenshot(s)
+                    <span>{employeeOpen ? '−' : '+'}</span>
+                  </span>
                 </button>
-              </div>
-            </article>
-          ))}
-        </div>
+                {employeeOpen && (
+                  <div className="border-t border-[#292D36] p-3 space-y-3">
+                    {employee.dates.map((day) => {
+                      const dateKey = employee.uid + ':' + day.date;
+                      const dateOpen = expandedDates.has(dateKey);
+                      return (
+                        <section key={dateKey} className="rounded-lg border border-[#292D36] bg-[#0B0D12] overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedDates((current) => {
+                              const next = new Set(current);
+                              if (next.has(dateKey)) next.delete(dateKey); else next.add(dateKey);
+                              return next;
+                            })}
+                            className="w-full flex items-center justify-between p-3 text-left"
+                            aria-expanded={dateOpen}
+                          >
+                            <span className="text-sm font-medium text-[#FFFFFF]">{day.date}</span>
+                            <span className="text-xs text-[#A1A1AA]">{day.rows.length} screenshot(s) {dateOpen ? '−' : '+'}</span>
+                          </button>
+                          {dateOpen && (
+                            <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3 p-3 border-t border-[#292D36]">
+                              {day.rows.map((row) => (
+                                <article key={row.id} className="rounded-xl border border-[#343A46] bg-[#151922] p-3 flex flex-col justify-between">
+                                  <div>
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="font-semibold text-sm text-white">{row.activeApp || 'Unknown app'}</div>
+                                      <span className="text-[10px] text-[#A1A1AA]">{new Date(row.capturedAt).toLocaleTimeString()}</span>
+                                    </div>
+                                    <p className="text-xs text-[#A1A1AA] mt-1 line-clamp-2">{row.windowTitle || 'No window title captured'}</p>
+                                    <div className="grid grid-cols-2 gap-2 mt-3">
+                                      <div className="rounded-lg bg-[#0B0D12] border border-[#292D36] p-2">
+                                        <div className="text-[10px] text-[#A1A1AA]">Activity</div>
+                                        <div className="text-sm font-semibold text-white">{row.activityPercent}%</div>
+                                      </div>
+                                      <div className="rounded-lg bg-[#0B0D12] border border-[#292D36] p-2">
+                                        <div className="text-[10px] text-[#A1A1AA]">Idle</div>
+                                        <div className="text-sm font-semibold text-white">{Math.floor((row.idleSeconds || 0) / 60)}m</div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center justify-end mt-3 pt-2 border-t border-[#292D36]">
+                                    <button
+                                      type="button"
+                                      disabled={opening === row.id}
+                                      onClick={() => void openSnapshot(row)}
+                                      className="ace-btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                                    >
+                                      <Eye size={12} />
+                                      {opening === row.id ? 'Loading…' : 'View screenshot'}
+                                    </button>
+                                  </div>
+                                </article>
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </section>
       )}
 
       {/* Inline Signed Screenshot Lightbox Modal */}
