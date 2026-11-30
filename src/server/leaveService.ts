@@ -17,6 +17,7 @@ import {
   buildCancelledApprovedLeaveRefundPatch,
   canUserActOnLeaveRequest,
   computeCarryForwardReset,
+  accrueMonthlyPaidLeave,
   isManagementRole,
   validateLeaveApplication,
 } from '../utils/workflowUtils.ts';
@@ -257,13 +258,16 @@ export async function ensureEmployeeLeaveBalance(
 ): Promise<{ balance: LeaveBalance; created: boolean }> {
   const ctx = await loadTrustedActorContext(store, actor);
   const { leavePolicy } = await loadPoliciesAndHolidays(store);
-  const year = new Date().getUTCFullYear();
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
   const isSuper = ctx.role === 'super_admin';
 
   return store.runTransaction(async (tx) => {
     const existing = await tx.getDoc('leaveBalances', actor.uid);
     if (existing) {
-      const patch: Record<string, unknown> = {};
+      const accrued = accrueMonthlyPaidLeave(existing as unknown as LeaveBalance, leavePolicy, year, month);
+      const patch: Record<string, unknown> = { ...accrued };
       if (!existing.ownerRole) patch.ownerRole = ctx.role;
       if (!existing.departmentId || (isSuper && existing.departmentId !== EXECUTIVE_PRIVATE_DEPT)) {
         patch.departmentId = isSuper ? EXECUTIVE_PRIVATE_DEPT : ctx.departmentId;
@@ -293,12 +297,13 @@ export async function ensureEmployeeLeaveBalance(
       policy: leavePolicy,
       year,
     });
+    const accruedCreatedBal = accrueMonthlyPaidLeave(createdBal, leavePolicy, year, month);
     tx.setDoc('leaveBalances', actor.uid, {
-      ...createdBal,
+      ...accruedCreatedBal,
       createdAt: store.serverTimestamp(),
       updatedAt: store.serverTimestamp(),
     });
-    return { balance: createdBal, created: true };
+    return { balance: accruedCreatedBal, created: true };
   });
 }
 
