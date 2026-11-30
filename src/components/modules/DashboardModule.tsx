@@ -207,6 +207,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
   const chartTheme = useMemo(() => getChartTheme(isLight), [isLight]);
   const {
     directory,
+    employees,
     attendance,
     attendanceCorrections,
     leaveRequests,
@@ -256,11 +257,33 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
     return departments.find((d) => d.id === departmentFilter)?.name || 'Selected Department';
   }, [departmentFilter, departments]);
 
+  // Directory is the canonical dashboard source. If it is empty for an HR/Admin
+  // account while employee profiles have loaded, fall back to profiles so KPIs and
+  // employee analytics do not incorrectly show zero employees.
+  const effectiveDirectory = useMemo(() => {
+    if (directory.length > 0 || employees.length === 0) return directory;
+    return employees
+      .filter((employee) => Boolean(employee.fullName?.trim()))
+      .map((employee) => ({
+        id: employee.id,
+        uid: employee.uid,
+        employeeCode: employee.employeeCode || employee.id,
+        fullName: employee.fullName,
+        avatarUrl: employee.avatarUrl,
+        departmentId: employee.departmentId || '',
+        departmentName: employee.departmentName || 'Unassigned',
+        designation: employee.designation || '',
+        joiningDate: employee.joiningDate || '',
+        birthMonthDay: employee.birthDate?.slice(5, 10) || undefined,
+        status: employee.status,
+      }));
+  }, [directory, employees]);
+
   // Scoped datasets based on selected department filter
   const filteredDirectory = useMemo(() => {
-    if (departmentFilter === 'all') return directory;
-    return directory.filter((d) => d.departmentId === departmentFilter);
-  }, [directory, departmentFilter]);
+    if (departmentFilter === 'all') return effectiveDirectory;
+    return effectiveDirectory.filter((d) => d.departmentId === departmentFilter);
+  }, [effectiveDirectory, departmentFilter]);
 
   const filteredAttendance = useMemo(() => {
     return attendance.filter((a) => {
@@ -408,7 +431,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
   // 3. Department-wise Employee Distribution & Attendance
   const deptDistribution = useMemo(() => {
     const counts: Record<string, { id: string; name: string; count: number }> = {};
-    directory.forEach((d) => {
+    effectiveDirectory.forEach((d) => {
       const id = d.departmentId || 'unassigned';
       const name = d.departmentName || 'Unassigned';
       if (!counts[id]) {
@@ -417,7 +440,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
       counts[id].count += 1;
     });
     return Object.values(counts).sort((a, b) => b.count - a.count);
-  }, [directory]);
+  }, [effectiveDirectory]);
 
   const deptAttendanceSeries = useMemo(() => {
     return departments

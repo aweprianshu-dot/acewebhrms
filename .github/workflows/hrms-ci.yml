@@ -3,6 +3,7 @@ name: ACE HRMS CI
 on:
   pull_request:
     branches:
+      - main
       - feat/hrms-night-shift-payroll-birthday-monitoring
   push:
     branches:
