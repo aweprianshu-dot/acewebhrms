@@ -625,7 +625,7 @@ async function startServer() {
   app.post('/api/employees/update-birthday', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
-      const body = z.object({ employeeId: z.string().min(1).max(128), birthDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).or(z.literal('')) }).safeParse(req.body);
+      const body = z.object({ employeeId: z.string().min(1).max(128), birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')) }).safeParse(req.body);
       if (!body.success) { res.status(400).json({ error: 'Employee ID and valid birthday are required.' }); return; }
       const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
       const actorRole = String(actorRoleSnap.data()?.role || (req.user.email === 'awe.prianshu@gmail.com' ? 'super_admin' : ''));
