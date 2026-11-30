@@ -930,6 +930,7 @@ async function startServer() {
       const meetings = meetingSnap.docs.map((d) => d.data()).filter((m) => m.date === date);
       const consent = consentSnap.data();
       const hasConsent = consent?.accepted === true;
+      const liveViewPolicyAccepted = consent?.policyVersion === '2026-11-30-live-preview' && consent?.disclosureAccepted === true;
       const checkedIn = Boolean(attendance?.checkInTime) && !attendance?.checkOutTime;
       const onBreak = breaks.some((b) => b.status === 'active');
       const meeting = meetings.some((m) => m.status === 'active');
@@ -941,7 +942,7 @@ async function startServer() {
       else if (onBreak) { message = 'Monitoring paused during the recorded break.'; state = 'paused'; }
       else { message = 'Monitoring ON during recorded working hours.'; state = 'monitoring'; }
       res.setHeader('Cache-Control','no-store');
-      res.json({ monitoringAllowed, state, message, date, timezone: employee.timezone, meeting, detail: onBreak ? 'Break is active.' : meeting ? 'Meeting is logged; monitoring remains active.' : '' });
+      res.json({ monitoringAllowed, liveViewPolicyRequired: !liveViewPolicyAccepted, liveViewAllowed: monitoringAllowed && liveViewPolicyAccepted, state, message, date, timezone: employee.timezone, meeting, detail: onBreak ? 'Break is active.' : meeting ? 'Meeting is logged; monitoring remains active.' : '' });
     } catch (error) {
       const iamBlocked = isPermissionDeniedError(error);
       res.status(iamBlocked ? 503 : 400).json({ error: error instanceof Error ? error.message : 'Unable to read monitoring state.', iamBlocked });
@@ -1051,6 +1052,154 @@ async function startServer() {
     } catch (error) {
       const iamBlocked = isPermissionDeniedError(error);
       res.status(iamBlocked ? 503 : 400).json({ error: error instanceof Error ? error.message : 'Unable to save screenshot.', iamBlocked });
+    }
+  });
+
+
+  // Live preview is a short-lived, on-demand screenshot stream (not a hidden background recording).
+  // Employees must accept the updated monitoring policy once; no per-session approval is requested.
+  app.post('/api/monitoring/live-view/start', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
+      const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
+      const actorRole = actorRoleSnap.data();
+      if (!actorRoleSnap.exists || actorRole?.status !== 'active' || !['super_admin','hr_manager','dept_manager','team_lead'].includes(String(actorRole?.role))) {
+        res.status(403).json({ error: 'Authorized monitoring role required.' }); return;
+      }
+      const targetUid = String(req.body?.uid || '').trim();
+      if (!targetUid || targetUid.length > 128 || targetUid === req.user.uid) { res.status(400).json({ error: 'Select a valid employee.' }); return; }
+      const target = await loadActiveEmployee(targetUid);
+      if (['dept_manager','team_lead'].includes(String(actorRole.role)) && actorRole.departmentId !== target.departmentId) {
+        res.status(403).json({ error: 'Employee is outside your department scope.' }); return;
+      }
+      const [consentSnap, statusSnap] = await Promise.all([
+        adminDb.collection('monitoringConsents').doc(targetUid).get(),
+        adminDb.collection('monitoringAgentStatus').doc(targetUid).get(),
+      ]);
+      const consent = consentSnap.data();
+      if (consent?.accepted !== true || consent?.policyVersion !== '2026-11-30-live-preview' || consent?.disclosureAccepted !== true) {
+        res.status(409).json({ error: 'Employee must first accept the updated live-preview monitoring policy in the desktop agent.' }); return;
+      }
+      const heartbeat = new Date(String(statusSnap.data()?.lastHeartbeat || '')).getTime();
+      if (!Number.isFinite(heartbeat) || Date.now() - heartbeat > 90000) { res.status(409).json({ error: 'Employee desktop agent is offline.' }); return; }
+      const now = Date.now();
+      const sessionRef = adminDb.collection('monitoringLiveSessions').doc(targetUid);
+      await sessionRef.set({
+        uid: targetUid, employeeName: target.employeeName, departmentId: target.departmentId,
+        active: true, requestedBy: req.user.uid, requestedByEmail: req.user.email || '',
+        startedAt: new Date(now).toISOString(), expiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
+        latestCapturedAt: null, updatedAt: FieldValue.serverTimestamp(),
+      });
+      const auditId = `live_view_start_${req.user.uid}_${targetUid}_${now}`.slice(0,128);
+      await adminDb.collection('auditLogs').doc(auditId).set({
+        id: auditId, actorUid: req.user.uid, actorEmail: req.user.email || '', actorRole: String(actorRole.role),
+        action: 'MONITORING_LIVE_VIEW_STARTED', targetCollection: 'monitoringLiveSessions', targetId: targetUid,
+        summary: `Authorized live preview started for ${target.employeeName}.`, createdAt: FieldValue.serverTimestamp(),
+      });
+      res.json({ success: true, uid: targetUid, expiresAt: new Date(now + 5 * 60 * 1000).toISOString() });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to start live preview.' });
+    }
+  });
+
+  app.post('/api/monitoring/live-view/stop', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = String(req.body?.uid || '').trim();
+      const roleSnap = await adminDb.collection('roles').doc(req.user!.uid).get();
+      const role = roleSnap.data();
+      if (!roleSnap.exists || role?.status !== 'active' || !['super_admin','hr_manager','dept_manager','team_lead'].includes(String(role.role))) {
+        res.status(403).json({ error: 'Authorized monitoring role required.' }); return;
+      }
+      const ref = adminDb.collection('monitoringLiveSessions').doc(uid);
+      const current = await ref.get();
+      if (!current.exists) { res.json({ success: true }); return; }
+      const target = current.data()!;
+      if (['dept_manager','team_lead'].includes(String(role.role)) && role.departmentId !== target.departmentId) {
+        res.status(403).json({ error: 'Employee is outside your department scope.' }); return;
+      }
+      await ref.set({ active: false, stoppedAt: new Date().toISOString(), stoppedBy: req.user!.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      await adminDb.collection('monitoringLiveFrames').doc(uid).delete().catch(() => {});
+      const auditId = `live_view_stop_${req.user!.uid}_${uid}_${Date.now()}`.slice(0,128);
+      await adminDb.collection('auditLogs').doc(auditId).set({
+        id: auditId, actorUid: req.user!.uid, actorEmail: req.user!.email || '', actorRole: String(role.role),
+        action: 'MONITORING_LIVE_VIEW_STOPPED', targetCollection: 'monitoringLiveSessions', targetId: uid,
+        summary: 'Authorized live preview stopped.', createdAt: FieldValue.serverTimestamp(),
+      });
+      res.json({ success: true });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to stop live preview.' });
+    }
+  });
+
+  app.get('/api/monitoring/live-view/request', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const [sessionSnap, consentSnap] = await Promise.all([
+        adminDb.collection('monitoringLiveSessions').doc(uid).get(),
+        adminDb.collection('monitoringConsents').doc(uid).get(),
+      ]);
+      const session = sessionSnap.data();
+      const consent = consentSnap.data();
+      const active = session?.active === true && new Date(String(session.expiresAt || 0)).getTime() > Date.now()
+        && consent?.accepted === true && consent?.policyVersion === '2026-11-30-live-preview';
+      res.setHeader('Cache-Control','no-store');
+      res.json({ active, sessionId: active ? uid : null, requestedBy: active ? session?.requestedByEmail : null });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to read live preview request.' });
+    }
+  });
+
+  app.post('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const sessionRef = adminDb.collection('monitoringLiveSessions').doc(uid);
+      const sessionSnap = await sessionRef.get();
+      const session = sessionSnap.data();
+      if (!sessionSnap.exists || session?.active !== true || new Date(String(session.expiresAt || 0)).getTime() <= Date.now()) {
+        res.status(409).json({ error: 'No active live preview session.' }); return;
+      }
+      const consentSnap = await adminDb.collection('monitoringConsents').doc(uid).get();
+      if (consentSnap.data()?.policyVersion !== '2026-11-30-live-preview') { res.status(403).json({ error: 'Updated live-preview policy required.' }); return; }
+      const encoded = String(req.body?.screenshotBase64 || '');
+      if (!encoded || encoded.length > 700_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+        res.status(400).json({ error: 'Invalid or oversized live frame.' }); return;
+      }
+      const bytes = Buffer.from(encoded, 'base64');
+      if (bytes.length > 480 * 1024) { res.status(413).json({ error: 'Live frame exceeds safe size.' }); return; }
+      const capturedAt = new Date().toISOString();
+      await adminDb.collection('monitoringLiveFrames').doc(uid).set({
+        uid, employeeName: session.employeeName, departmentId: session.departmentId,
+        imageBase64: encoded, mimeType: 'image/jpeg', capturedAt, updatedAt: FieldValue.serverTimestamp(),
+      });
+      await sessionRef.set({ latestCapturedAt: capturedAt, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      res.json({ success: true, capturedAt });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to upload live frame.' });
+    }
+  });
+
+  app.get('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = String(req.query.uid || '').trim();
+      const [roleSnap, sessionSnap] = await Promise.all([
+        adminDb.collection('roles').doc(req.user!.uid).get(),
+        adminDb.collection('monitoringLiveSessions').doc(uid).get(),
+      ]);
+      const role = roleSnap.data();
+      const session = sessionSnap.data();
+      const allowed = roleSnap.exists && role?.status === 'active'
+        && ['super_admin','hr_manager'].includes(String(role?.role))
+        || roleSnap.exists && role?.status === 'active' && ['dept_manager','team_lead'].includes(String(role?.role)) && role?.departmentId === session?.departmentId;
+      if (!allowed || !sessionSnap.exists || session?.active !== true || new Date(String(session.expiresAt || 0)).getTime() <= Date.now()) {
+        res.status(403).json({ error: 'No active live preview or access denied.' }); return;
+      }
+      const frameSnap = await adminDb.collection('monitoringLiveFrames').doc(uid).get();
+      const frame = frameSnap.data();
+      if (!frame?.imageBase64) { res.status(404).json({ error: 'Waiting for the employee desktop agent to send its first frame.' }); return; }
+      res.setHeader('Cache-Control','no-store');
+      res.json({ image: `data:image/jpeg;base64,${frame.imageBase64}`, capturedAt: frame.capturedAt, employeeName: frame.employeeName });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to fetch live frame.' });
     }
   });
 
