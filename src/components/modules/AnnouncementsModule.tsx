@@ -4,7 +4,7 @@ import { Megaphone, Pin, Plus, Trash2, X, CheckCircle2, Eye, FileSpreadsheet, Us
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useHrmsData } from '../../contexts/HrmsDataContext';
-import { dispatchNotification, makeId } from '../../services/hrmsApi';
+import { dispatchNotification, makeId, apiRequest } from '../../services/hrmsApi';
 import { exportToXlsx } from '../../utils/exportUtils';
 import type { Announcement, AnnouncementAudience } from '../../types/hrms';
 
@@ -38,6 +38,11 @@ export const AnnouncementsModule: React.FC = () => {
   const [expandedReadAnnId, setExpandedReadAnnId] = useState<string | null>(null);
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
   const [publishError, setPublishError] = useState('');
+  const [showBirthdayEditor, setShowBirthdayEditor] = useState(false);
+  const [birthdayEmployeeId, setBirthdayEmployeeId] = useState('');
+  const [birthdayDate, setBirthdayDate] = useState('');
+  const [birthdaySaveBusy, setBirthdaySaveBusy] = useState(false);
+  const [birthdaySaveError, setBirthdaySaveError] = useState('');
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<Announcement['category']>('notice');
@@ -69,6 +74,29 @@ export const AnnouncementsModule: React.FC = () => {
     );
     if (nextBirthday) setBirthdayPopup(nextBirthday);
   }, [uid, readsLoaded, reads, announcements, birthdayPopup, dismissedBirthdayIds]);
+
+
+  const birthdayTargets = useMemo(() => employees.filter((emp) => emp.status === 'active' && (isHR || (isTeamLead && (emp.teamLeadUid === uid || emp.reportingManagerUid === uid || (employeeProfile?.teamId && emp.teamId === employeeProfile.teamId)))) , [employees, isHR, isTeamLead, uid, employeeProfile?.teamId]);
+
+  const openBirthdayEditor = () => {
+    setBirthdaySaveError('');
+    const first = birthdayTargets[0];
+    setBirthdayEmployeeId(first?.id || '');
+    setBirthdayDate(first?.birthDate || '');
+    setShowBirthdayEditor(true);
+  };
+
+  const saveBirthday = async () => {
+    if (!birthdayEmployeeId) { setBirthdaySaveError('Choose an employee first.'); return; }
+    setBirthdaySaveBusy(true);
+    setBirthdaySaveError('');
+    try {
+      await apiRequest('/api/employees/update-birthday', { method: 'POST', body: JSON.stringify({ employeeId: birthdayEmployeeId, birthDate: birthdayDate }) });
+      setShowBirthdayEditor(false);
+    } catch (err) {
+      setBirthdaySaveError(err instanceof Error ? err.message : 'Unable to save birthday.');
+    } finally { setBirthdaySaveBusy(false); }
+  };
 
   const activeMembers = useMemo(
     () => directory.filter((d) => d.uid && d.status === 'active'),
@@ -323,6 +351,12 @@ export const AnnouncementsModule: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {(isHR || isTeamLead) && birthdayTargets.length > 0 && (
+            <button type="button" onClick={openBirthdayEditor} className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#151922] border border-[#292D36] text-[#FFFFFF] hover:border-[#FF4634]/50 text-xs font-medium rounded-xl whitespace-nowrap">
+              🎂 Manage Birthdays
+            </button>
+          )}
+
           {isHR && announcements.length > 0 && (
             <button
               type="button"
@@ -500,6 +534,28 @@ export const AnnouncementsModule: React.FC = () => {
               </article>
             );
           })}
+        </div>
+      )}
+
+
+      {showBirthdayEditor && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="birthday-editor-title">
+          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => !birthdaySaveBusy && setShowBirthdayEditor(false)} />
+          <section className="relative z-10 w-full max-w-md rounded-2xl border border-[#292D36] bg-[#151922] p-6 shadow-2xl">
+            <h2 id="birthday-editor-title" className="font-display text-lg font-bold text-white">Update Employee Birthday</h2>
+            <p className="mt-1 text-xs text-[#A1A1AA]">A reminder is sent one day before, and a birthday popup appears on the birthday.</p>
+            <label className="mt-4 block text-xs text-[#A1A1AA]">Employee</label>
+            <select value={birthdayEmployeeId} onChange={(e) => { const selected = birthdayTargets.find((emp) => emp.id === e.target.value); setBirthdayEmployeeId(e.target.value); setBirthdayDate(selected?.birthDate || ''); }} className="mt-1 w-full rounded-xl border border-[#292D36] bg-[#0B0D12] px-3 py-2 text-sm text-white">
+              {birthdayTargets.map((emp) => <option key={emp.id} value={emp.id}>{emp.fullName} · {emp.employeeCode}</option>)}
+            </select>
+            <label className="mt-4 block text-xs text-[#A1A1AA]">Date of Birth</label>
+            <input type="date" value={birthdayDate} onChange={(e) => setBirthdayDate(e.target.value)} className="mt-1 w-full rounded-xl border border-[#292D36] bg-[#0B0D12] px-3 py-2 text-sm text-white" />
+            {birthdaySaveError && <p className="mt-3 text-xs text-rose-400">{birthdaySaveError}</p>}
+            <div className="mt-5 flex gap-2">
+              <button type="button" onClick={() => setShowBirthdayEditor(false)} disabled={birthdaySaveBusy} className="flex-1 rounded-xl border border-[#3A404B] bg-[#1B1F28] px-3 py-2.5 text-sm text-white">Cancel</button>
+              <button type="button" onClick={() => void saveBirthday()} disabled={birthdaySaveBusy || !birthdayEmployeeId} className="ace-btn-primary flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold disabled:opacity-50">{birthdaySaveBusy ? 'Saving…' : 'Save Birthday'}</button>
+            </div>
+          </section>
         </div>
       )}
 
