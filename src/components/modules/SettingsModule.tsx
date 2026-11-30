@@ -126,7 +126,7 @@ export const SettingsModule: React.FC = () => {
 
   const [casualAnn, setCasualAnn] = useState(leavePolicy.casualAnnual);
   const [sickAnn, setSickAnn] = useState(leavePolicy.sickAnnual);
-  const [paidAnn, setPaidAnn] = useState(leavePolicy.paidAnnual);
+  const [paidAnn, setPaidAnn] = useState(12);
   const [emergAnn, setEmergAnn] = useState(leavePolicy.emergencyAnnual);
   const [carryForwardEnabled, setCarryForwardEnabled] = useState(Boolean(leavePolicy.carryForwardEnabled));
   const [maxCarryForwardPaid, setMaxCarryForwardPaid] = useState(leavePolicy.maxCarryForwardPaid ?? 5);
@@ -224,7 +224,7 @@ export const SettingsModule: React.FC = () => {
   useEffect(() => {
     setCasualAnn(leavePolicy.casualAnnual);
     setSickAnn(leavePolicy.sickAnnual);
-    setPaidAnn(leavePolicy.paidAnnual);
+    setPaidAnn(12);
     setEmergAnn(leavePolicy.emergencyAnnual);
     setCarryForwardEnabled(Boolean(leavePolicy.carryForwardEnabled));
     setMaxCarryForwardPaid(leavePolicy.maxCarryForwardPaid ?? 5);
@@ -453,7 +453,7 @@ export const SettingsModule: React.FC = () => {
         id: 'leavePolicy',
         casualAnnual: Number(casualAnn),
         sickAnnual: Number(sickAnn),
-        paidAnnual: Number(paidAnn),
+        paidAnnual: 12,
         emergencyAnnual: Number(emergAnn),
         carryForwardEnabled,
         maxCarryForwardPaid: Math.max(0, Math.min(90, Number(maxCarryForwardPaid) || 0)),
@@ -1382,7 +1382,7 @@ export const SettingsModule: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div><label className="block text-[#A1A1AA] mb-1">Casual Leave / yr</label><input type="number" value={casualAnn} onChange={(e) => setCasualAnn(Number(e.target.value))} className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] focus:border-[#FF4634] focus:outline-none rounded-xl text-[#FFFFFF] font-mono" /></div>
               <div><label className="block text-[#A1A1AA] mb-1">Sick Leave / yr</label><input type="number" value={sickAnn} onChange={(e) => setSickAnn(Number(e.target.value))} className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] focus:border-[#FF4634] focus:outline-none rounded-xl text-[#FFFFFF] font-mono" /></div>
-              <div><label className="block text-[#A1A1AA] mb-1">Paid Leave (1 per month · 12/yr)</label><input type="number" value={paidAnn} onChange={(e) => setPaidAnn(Number(e.target.value))} className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] focus:border-[#FF4634] focus:outline-none rounded-xl text-[#FFFFFF] font-mono" /></div>
+              <div><label className="block text-[#A1A1AA] mb-1">Paid Leave (fixed: 1 per month · 12/yr)</label><input type="number" value={12} disabled className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] rounded-xl text-[#FFFFFF] font-mono opacity-70" /></div>
               <div><label className="block text-[#A1A1AA] mb-1">Emergency / yr</label><input type="number" value={emergAnn} onChange={(e) => setEmergAnn(Number(e.target.value))} className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] focus:border-[#FF4634] focus:outline-none rounded-xl text-[#FFFFFF] font-mono" /></div>
             </div>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center max-w-2xl">
