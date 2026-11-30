@@ -2472,7 +2472,7 @@ async function startServer() {
   }, 15 * 60 * 1000);
   reportReminderTimer.unref?.();
 
-  // Safety net: close forgotten breaks after their configured allowance and flag them for HR review.
+  // Safety net: auto-end non-lunch breaks after their allowance; lunch stays active until the employee ends it.
   const breakAutoEndTimer = setInterval(async () => {
     try {
       const [snap, intSnap, managerSnap] = await Promise.all([
@@ -2484,7 +2484,9 @@ async function startServer() {
       const now = new Date();
       for (const row of snap.docs) {
         const data = row.data();
-        const allowance = data.type === 'Lunch' ? 45 : data.type === 'Tea/Short' ? 15 : 30;
+        // Lunch is employee-controlled: never auto-end it. The employee must press End Lunch.
+        if (data.type === 'Lunch') continue;
+        const allowance = data.type === 'Tea/Short' ? 15 : 30;
         const startedAt = new Date(String(data.startAt || ''));
         if (!Number.isFinite(startedAt.getTime()) || now.getTime() - startedAt.getTime() < allowance * 60000) continue;
         await row.ref.update({
