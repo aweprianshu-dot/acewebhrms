@@ -29,29 +29,72 @@ jobs:
         working-directory: desktop-agent
         run: npm install
 
-      - name: Build Windows installer and publish updater release
+      # Build locally only. Publishing each artifact through electron-builder
+      # caused a race while it tried to create the same GitHub release twice.
+      - name: Build Windows installer without publishing
         working-directory: desktop-agent
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run dist:win -- --publish always
+        run: npm run dist:win -- --publish never
 
-      - name: Verify auto-update files
+      - name: Generate electron-updater metadata
         shell: pwsh
         run: |
-          $required = @(
-            "desktop-agent/dist/latest.yml"
-          )
-          foreach ($file in $required) {
-            if (-not (Test-Path $file)) {
-              throw "Required auto-update metadata missing: $file"
-            }
-          }
+          $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
+          $version = $package.version
           $installer = Get-ChildItem "desktop-agent/dist" -Filter "*.exe" | Select-Object -First 1
-          if (-not $installer) {
-            throw "Windows installer EXE was not generated."
+          if (-not $installer) { throw "Windows installer EXE was not generated." }
+
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA512).Hash
+          $bytes = for ($i = 0; $i -lt $hash.Length; $i += 2) {
+            [Convert]::ToByte($hash.Substring($i, 2), 16)
           }
-          Write-Host "Verified installer: $($installer.Name)"
-          Write-Host "Verified updater metadata: desktop-agent/dist/latest.yml"
+          $sha512 = [Convert]::ToBase64String([byte[]]$bytes)
+          $size = (Get-Item $installer.FullName).Length
+          $blockmap = "$($installer.FullName).blockmap"
+          if (-not (Test-Path $blockmap)) { throw "Installer blockmap is missing: $blockmap" }
+
+          $releaseDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+          $metadata = @"
+          version: $version
+          files:
+            - url: $($installer.Name)
+              sha512: $sha512
+              size: $size
+          path: $($installer.Name)
+          sha512: $sha512
+          releaseDate: '$releaseDate'
+          "@
+          Set-Content -Path "desktop-agent/dist/latest.yml" -Value $metadata -Encoding utf8
+
+          Write-Host "Generated latest.yml for version $version"
+          Write-Host "Installer: $($installer.Name), size: $size bytes"
+
+      - name: Upload installer and updater metadata to existing GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
+          $tag = "v$($package.version)"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY
+          $installer = Get-ChildItem "desktop-agent/dist" -Filter "*.exe" | Select-Object -First 1
+          $blockmap = "$($installer.FullName).blockmap"
+          gh release upload $tag $installer.FullName "desktop-agent/dist/latest.yml" $blockmap --repo $env:GITHUB_REPOSITORY --clobber
+
+      - name: Verify release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
+          $tag = "v$($package.version)"
+          $assets = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
+          $names = @($assets.assets | ForEach-Object { $_.name })
+          foreach ($required in @("latest.yml")) {
+            if ($names -notcontains $required) { throw "Release is missing $required" }
+          }
+          if (-not ($names | Where-Object { $_ -like "*.exe" })) { throw "Release is missing the Windows installer." }
+          if (-not ($names | Where-Object { $_ -like "*.blockmap" })) { throw "Release is missing the installer blockmap." }
+          Write-Host "Verified release assets: $($names -join ', ')"
 
       - name: Upload installer and updater metadata artifact
         uses: actions/upload-artifact@v4
