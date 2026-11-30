@@ -1,6 +1,6 @@
 {
   "name": "ace-hrms-desktop-agent",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -42,7 +42,9 @@
       {
         "provider": "github",
         "owner": "aweprianshu-dot",
-        "repo": "acewebhrms"
+        "repo": "acewebhrms",
+        "releaseType": "release",
+        "publishAutoUpdate": true
       }
     ]
   }
