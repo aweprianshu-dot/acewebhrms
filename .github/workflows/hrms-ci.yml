@@ -1,0 +1,24 @@
+name: ACE HRMS CI
+
+on:
+  pull_request:
+    branches:
+      - feat/hrms-night-shift-payroll-birthday-monitoring
+  push:
+    branches:
+      - feat/monthly-paid-leave-manual-lunch-birthday-shift-hours
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run build
