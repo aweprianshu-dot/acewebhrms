@@ -55,6 +55,8 @@ export const MonitoringModule: React.FC = () => {
   const [viewerUrl, setViewerUrl] = useState<string>('');
   const [expandedEmployees, setExpandedEmployees] = useState<Set<string>>(new Set());
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
+  const [livePreview, setLivePreview] = useState<{ uid: string; employeeName: string; image: string; capturedAt: string; error: string } | null>(null);
+  const [startingLiveView, setStartingLiveView] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canView) {
@@ -104,6 +106,53 @@ export const MonitoringModule: React.FC = () => {
       unsubStatus();
     };
   }, [canView, isDeptScoped, deptId]);
+
+
+  useEffect(() => {
+    if (!livePreview?.uid) return;
+    let cancelled = false;
+    let busy = false;
+    const loadFrame = async () => {
+      if (busy || cancelled) return;
+      busy = true;
+      try {
+        const frame = await apiRequest<{ image: string; capturedAt: string; employeeName: string }>('/api/monitoring/live-view/frame?uid=' + encodeURIComponent(livePreview.uid));
+        if (!cancelled) setLivePreview((current) => current ? { ...current, image: frame.image, capturedAt: frame.capturedAt, employeeName: frame.employeeName, error: '' } : null);
+      } catch (err) {
+        if (!cancelled) setLivePreview((current) => current ? { ...current, error: err instanceof Error ? err.message : 'Waiting for live frame…' } : null);
+      } finally {
+        busy = false;
+      }
+    };
+    void loadFrame();
+    const timer = window.setInterval(() => void loadFrame(), 2200);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [livePreview?.uid]);
+
+  const startLiveView = async (agent: AgentStatus) => {
+    setStartingLiveView(agent.uid);
+    setError('');
+    try {
+      await apiRequest('/api/monitoring/live-view/start', { method: 'POST', body: JSON.stringify({ uid: agent.uid }) });
+      setLivePreview({ uid: agent.uid, employeeName: agent.employeeName || 'Employee', image: '', capturedAt: '', error: 'Waiting for the desktop agent to send its first frame…' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start live preview.');
+    } finally {
+      setStartingLiveView(null);
+    }
+  };
+
+  const stopLiveView = async () => {
+    if (!livePreview) return;
+    const uid = livePreview.uid;
+    try {
+      await apiRequest('/api/monitoring/live-view/stop', { method: 'POST', body: JSON.stringify({ uid }) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to stop live preview.');
+    } finally {
+      setLivePreview(null);
+    }
+  };
 
   const openSnapshot = async (row: Snapshot) => {
     setOpening(row.id);
@@ -306,6 +355,14 @@ export const MonitoringModule: React.FC = () => {
                     <div>Last seen: <span className="text-[#D4D4D8]">{agent.lastHeartbeat || agent.lastHeartbeatAt ? new Date(agent.lastHeartbeat || agent.lastHeartbeatAt || '').toLocaleString() : 'Not yet reported'}</span></div>
                     <div>Last screenshot: <span className="text-[#D4D4D8]">{agent.lastScreenshotAt ? new Date(agent.lastScreenshotAt).toLocaleString() : 'No screenshot uploaded yet'}</span></div>
                     <div>Agent state: <span className="text-[#D4D4D8]">{agent.state || 'Unknown'}</span></div>
+                    <button
+                      type="button"
+                      disabled={!online || startingLiveView === agent.uid || Boolean(livePreview)}
+                      onClick={() => void startLiveView(agent)}
+                      className="mt-2 w-full rounded-lg px-3 py-2 text-xs font-semibold bg-[#FF4634] text-white disabled:opacity-40"
+                    >
+                      {startingLiveView === agent.uid ? 'Starting…' : 'Live View'}
+                    </button>
                   </div>
                 </article>
               );
@@ -509,6 +566,29 @@ export const MonitoringModule: React.FC = () => {
             );
           })}
         </section>
+      )}
+
+
+      {livePreview && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/85 backdrop-blur-sm" />
+          <section className="relative z-10 w-full max-w-6xl rounded-2xl border border-[#343A46] bg-[#151922] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-white">Live Preview · {livePreview.employeeName}</h3>
+                <p className="text-xs text-[#A1A1AA]">On-demand screen preview · refreshes approximately every 2–3 seconds · working hours only</p>
+              </div>
+              <button type="button" onClick={() => void stopLiveView()} className="rounded-lg bg-[#292D36] px-3 py-2 text-xs text-white">Stop viewing</button>
+            </div>
+            <div className="min-h-[240px] max-h-[72vh] rounded-xl border border-[#343A46] bg-black flex items-center justify-center overflow-hidden">
+              {livePreview.image ? <img src={livePreview.image} alt={'Live screen preview for ' + livePreview.employeeName} className="max-h-[70vh] max-w-full object-contain" /> : <p className="p-8 text-sm text-[#A1A1AA]">{livePreview.error || 'Waiting for first frame…'}</p>}
+            </div>
+            <div className="flex items-center justify-between gap-3 text-xs text-[#A1A1AA]">
+              <span>{livePreview.error || (livePreview.capturedAt ? 'Last frame: ' + new Date(livePreview.capturedAt).toLocaleTimeString() : 'Connecting to desktop agent…')}</span>
+              <span className="text-emerald-400">Session expires automatically after 5 minutes</span>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* Inline Signed Screenshot Lightbox Modal */}
