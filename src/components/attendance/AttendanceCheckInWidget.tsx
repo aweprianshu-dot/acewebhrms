@@ -419,7 +419,7 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
       setActionError('End your active meeting before checking out.');
       return;
     }
-    if (!confirmHalfDay && netWorkingSeconds < halfDayCheckoutThreshold * 60) {
+    if (!confirmHalfDay && remainingWorkingSeconds > 0) {
       setHalfDayCheckoutPrompt(true);
       return;
     }
@@ -434,7 +434,7 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
     setActionError(null);
     setActionNotice(null);
     try {
-      await apiRequest('/api/attendance/check-out', { method: 'POST', body: JSON.stringify({}) });
+      await apiRequest('/api/attendance/check-out', { method: 'POST', body: JSON.stringify({ confirmHalfDay }) });
       setActionNotice('Shift completed and check-out recorded.');
     } catch (err) {
       if (isIamBlockedError(err)) {
@@ -956,7 +956,7 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
               <AlertCircle className="mt-0.5 h-6 w-6 text-amber-400" />
               <div>
                 <h2 id="half-day-checkout-title" className="font-display text-lg font-bold text-white">Shift hours are incomplete</h2>
-                <p className="mt-2 text-sm text-[#D4D4D8]">You have worked {formatDurationSeconds(netWorkingSeconds)}. Required minimum is {formatDurationMinutes(halfDayCheckoutThreshold)}. Checking out now will mark this attendance as Half Day. You can stay and complete the remaining time instead.</p>
+                <p className="mt-2 text-sm text-[#D4D4D8]">You have worked {formatDurationSeconds(netWorkingSeconds)}. Remaining shift time: {formatDurationSeconds(remainingWorkingSeconds)}. Confirming checkout now will mark this attendance as Half Day. Otherwise, continue working until the remaining time is complete..</p>
               </div>
             </div>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
