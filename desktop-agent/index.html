@@ -18,11 +18,17 @@ h1{font-size:21px;margin:0 0 6px}.muted{color:#a1a1aa;font-size:13px;line-height
 <div class="field"><label for="apiBase">ACE HRMS server URL</label><input id="apiBase" value="https://acewebhrms.onrender.com" placeholder="https://acewebhrms.onrender.com"></div>
 <div class="field"><label for="email">Work email</label><input id="email" type="email" autocomplete="username"></div>
 <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
-<label class="consent"><input id="consent" type="checkbox"><span>I have read and consent to the ACE Web Experts employee monitoring policy. I understand that screenshots may be captured at random 5–20 minute intervals, the active application/window title and idle time may be recorded, monitoring is limited to paid working hours and pauses during logged breaks. I understand the retention period is configured by the company.</span></label>
+<label class="consent"><input id="consent" type="checkbox"><span>I have read and consent to the ACE Web Experts monitoring policy. During checked-in working hours, authorized HR/admin staff may request a short live screen preview without asking for separate approval each time. The agent visibly indicates when a live preview is active. Random screenshots, active application/window title and idle time may also be recorded. Monitoring pauses during logged breaks. Retention is configured by the company.</span></label>
 <div class="row"><button id="loginBtn">Sign in & Give Consent</button></div>
 </section>
 <section id="controls" class="hidden">
 <p class="muted" id="detail">Waiting for attendance state…</p>
+<div id="livePolicyBox" class="status hidden">
+  <strong>Monitoring policy update required</strong>
+  <p class="muted">The updated policy includes short, on-demand live screen previews by authorized HR/admin during checked-in working hours. No separate approval is requested for each session. The agent will visibly show when a preview is active.</p>
+  <label class="consent"><input id="livePolicyAccept" type="checkbox"><span>I have read and accept this updated monitoring policy.</span></label>
+  <button id="livePolicyBtn" disabled>Accept updated policy</button>
+</div>
 <div class="row"><button id="startBtn">Start Agent</button><button class="secondary" id="stopBtn">Stop Agent</button><button class="secondary" id="withdrawBtn">Withdraw Consent & Sign Out</button></div>
 <div id="withdrawConfirmBox" class="status hidden"><div style="margin-bottom:10px">Withdraw monitoring consent and sign out of this agent? Screen captures will stop immediately.</div><div class="row"><button id="confirmWithdrawBtn">Confirm Withdraw</button><button class="secondary" id="cancelWithdrawBtn">Cancel</button></div></div>
 </section>
@@ -30,7 +36,7 @@ h1{font-size:21px;margin:0 0 6px}.muted{color:#a1a1aa;font-size:13px;line-height
 </main>
 <script>
 const $=id=>document.getElementById(id);
-function showStatus(s){$('statusText').textContent=s.message||s.state||'Ready';$('status').classList.toggle('on',s.state==='monitoring');$('detail').textContent=s.detail||'';}
+function showStatus(s){$('statusText').textContent=s.message||s.state||'Ready';$('status').classList.toggle('on',s.state==='monitoring'||s.state==='live_view');$('detail').textContent=s.detail||'';$('livePolicyBox').classList.toggle('hidden',!s.liveViewPolicyRequired);}
 $('loginBtn').addEventListener('click',async()=>{
  $('message').textContent='';
  if(!$('consent').checked){$('message').textContent='Please read and accept the monitoring policy first.';return;}
@@ -44,6 +50,14 @@ $('loginBtn').addEventListener('click',async()=>{
  }catch(e){$('message').textContent=e.message||'Unable to connect.';}
 });
 $('startBtn').addEventListener('click',async()=>{const r=await window.aceAgent.start();if(!r.success)$('message').textContent=r.error||'Unable to start.';});
+$('livePolicyAccept').addEventListener('change',()=>{$('livePolicyBtn').disabled=!$('livePolicyAccept').checked;});
+$('livePolicyBtn').addEventListener('click',async()=>{
+ $('message').textContent='';
+ const r=await window.aceAgent.acceptConsent(true);
+ if(!r.success){$('message').textContent=r.error||'Policy update failed.';return;}
+ $('livePolicyBox').classList.add('hidden');
+ $('message').textContent='Updated monitoring policy accepted. Live preview is now available under the policy.';
+});
 $('stopBtn').addEventListener('click',async()=>{await window.aceAgent.stop();});
 $('withdrawBtn').addEventListener('click',()=>{$('withdrawConfirmBox').classList.remove('hidden');});
 $('cancelWithdrawBtn').addEventListener('click',()=>{$('withdrawConfirmBox').classList.add('hidden');});
