@@ -44,6 +44,7 @@ import {
   type ParsedServiceAccountResult,
 } from './src/server/firebaseAdminConfig.ts';
 import { resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
+import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -620,6 +621,40 @@ async function startServer() {
     res.json({ timestamp: new Date().toISOString(), timezone: 'UTC' });
   });
 
+
+  app.post('/api/employees/update-birthday', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
+      const body = z.object({ employeeId: z.string().min(1).max(128), birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')) }).safeParse(req.body);
+      if (!body.success) { res.status(400).json({ error: 'Employee ID and valid birthday are required.' }); return; }
+      const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
+      const actorRole = String(actorRoleSnap.data()?.role || (req.user.email === 'awe.prianshu@gmail.com' ? 'super_admin' : ''));
+      if (!['super_admin', 'hr_manager', 'team_lead'].includes(actorRole)) { res.status(403).json({ error: 'Only HR, Super Admin, or the employee Team Lead can update birthday details.' }); return; }
+      const employeeRef = adminDb.collection('employees').doc(body.data.employeeId);
+      const employeeSnap = await employeeRef.get();
+      if (!employeeSnap.exists) { res.status(404).json({ error: 'Employee record not found.' }); return; }
+      const target = employeeSnap.data()!;
+      if (actorRole === 'team_lead') {
+        const actorSnap = await adminDb.collection('employees').where('uid', '==', req.user.uid).limit(1).get();
+        const actor = actorSnap.empty ? null : actorSnap.docs[0]!.data();
+        const sameTeam = Boolean(target.teamLeadUid === req.user.uid || target.reportingManagerUid === req.user.uid || (actor?.teamId && target.teamId === actor.teamId));
+        if (!sameTeam || target.status !== 'active') { res.status(403).json({ error: 'Team Leads can only update birthdays for active employees in their own team.' }); return; }
+      }
+      const birthMonthDay = body.data.birthDate ? body.data.birthDate.slice(5) : '';
+      const batch = adminDb.batch();
+      batch.update(employeeRef, { birthDate: body.data.birthDate, updatedAt: FieldValue.serverTimestamp() });
+      const directoryRef = adminDb.collection('directory').doc(String(target.id || employeeSnap.id));
+      const directorySnap = await directoryRef.get();
+      if (directorySnap.exists) batch.update(directoryRef, { birthMonthDay, updatedAt: FieldValue.serverTimestamp() });
+      const auditRef = adminDb.collection('auditLogs').doc();
+      batch.set(auditRef, { id: auditRef.id, actorUid: req.user.uid, actorEmail: req.user.email || '', actorRole, action: 'EMPLOYEE_BIRTHDAY_UPDATED', targetCollection: 'employees', targetId: employeeSnap.id, summary: 'Updated birthday details for ' + String(target.fullName || 'employee'), createdAt: FieldValue.serverTimestamp() });
+      await batch.commit();
+      res.json({ success: true, employeeId: employeeSnap.id, birthDate: body.data.birthDate, birthMonthDay });
+    } catch (error) {
+      const iamBlocked = isPermissionDeniedError(error);
+      res.status(iamBlocked ? 503 : 400).json({ error: error instanceof Error ? error.message : 'Unable to update birthday.', iamBlocked });
+    }
+  });
 
   app.post('/api/attendance/break-start', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
@@ -2312,6 +2347,29 @@ async function startServer() {
   }, 24 * 60 * 60 * 1000);
   monitoringRetentionTimer.unref?.();
 
+  // Monthly paid leave accrual: one day per calendar month (idempotent by year/month marker).
+  const runMonthlyPaidLeaveAccrual = async () => {
+    try {
+      const localDate = dateInTimezone(new Date(), 'Asia/Kolkata');
+      const targetYear = Number(localDate.slice(0, 4));
+      const targetMonth = Number(localDate.slice(5, 7));
+      const [policySnap, balancesSnap] = await Promise.all([
+        adminDb.collection('settings').doc('leavePolicy').get(),
+        adminDb.collection('leaveBalances').get(),
+      ]);
+      const policy = { paidAnnual: 12, casualAnnual: 12, sickAnnual: 10, emergencyAnnual: 5, carryForwardEnabled: true, maxCarryForwardPaid: 10, ...(policySnap.data() || {}) };
+      for (const balanceDoc of balancesSnap.docs) {
+        const current = balanceDoc.data();
+        if (Number(current.year || targetYear) === targetYear && Number(current.paidAccruedThroughMonth || 0) === targetMonth) continue;
+        const next = accrueMonthlyPaidLeave(current as any, policy as any, targetYear, targetMonth);
+        await balanceDoc.ref.update({ ...next, updatedAt: FieldValue.serverTimestamp() });
+      }
+    } catch (error) { logSchedulerError('Monthly paid leave accrual', error); }
+  };
+  void runMonthlyPaidLeaveAccrual();
+  const paidLeaveAccrualTimer = setInterval(() => void runMonthlyPaidLeaveAccrual(), 60 * 60 * 1000);
+  paidLeaveAccrualTimer.unref?.();
+
   // Daily birthday and work-anniversary cards. The employee's configured timezone determines the local date.
   const announcementTimer = setInterval(async () => {
     try {
@@ -2448,7 +2506,7 @@ async function startServer() {
   }, 15 * 60 * 1000);
   reportReminderTimer.unref?.();
 
-  // Safety net: close forgotten breaks after their configured allowance and flag them for HR review.
+  // Safety net: auto-end non-lunch breaks after their allowance; lunch stays active until the employee ends it.
   const breakAutoEndTimer = setInterval(async () => {
     try {
       const [snap, intSnap, managerSnap] = await Promise.all([
@@ -2460,7 +2518,9 @@ async function startServer() {
       const now = new Date();
       for (const row of snap.docs) {
         const data = row.data();
-        const allowance = data.type === 'Lunch' ? 45 : data.type === 'Tea/Short' ? 15 : 30;
+        // Lunch is employee-controlled: never auto-end it. The employee must press End Lunch.
+        if (data.type === 'Lunch') continue;
+        const allowance = data.type === 'Tea/Short' ? 15 : 30;
         const startedAt = new Date(String(data.startAt || ''));
         if (!Number.isFinite(startedAt.getTime()) || now.getTime() - startedAt.getTime() < allowance * 60000) continue;
         await row.ref.update({

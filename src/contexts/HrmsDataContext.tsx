@@ -132,7 +132,7 @@ const defaultLeavePolicy: LeavePolicySettings = {
   id: 'leavePolicy',
   casualAnnual: 12,
   sickAnnual: 10,
-  paidAnnual: 15,
+  paidAnnual: 12,
   emergencyAnnual: 5,
   carryForwardEnabled: true,
   maxCarryForwardPaid: 10,

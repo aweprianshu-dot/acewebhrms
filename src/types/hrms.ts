@@ -263,6 +263,7 @@ export interface LeaveBalance {
   emergencyUsed: number;
   unpaidUsed: number;
   carriedForwardDays?: number;
+  paidAccruedThroughMonth?: number;
   lastResetYear?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
