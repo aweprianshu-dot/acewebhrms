@@ -18,22 +18,47 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: Install desktop agent dependencies
         working-directory: desktop-agent
         run: npm install
+
       - name: Build Windows installer and publish updater release
         working-directory: desktop-agent
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run dist:win -- --publish always
-      - name: Upload installer artifact
+
+      - name: Verify auto-update files
+        shell: pwsh
+        run: |
+          $required = @(
+            "desktop-agent/dist/latest.yml"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) {
+              throw "Required auto-update metadata missing: $file"
+            }
+          }
+          $installer = Get-ChildItem "desktop-agent/dist" -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            throw "Windows installer EXE was not generated."
+          }
+          Write-Host "Verified installer: $($installer.Name)"
+          Write-Host "Verified updater metadata: desktop-agent/dist/latest.yml"
+
+      - name: Upload installer and updater metadata artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ACE-HRMS-Monitoring-Agent-Windows
-          path: desktop-agent/dist/*.exe
+          name: ACE-HRMS-Monitoring-Agent-Windows-1.0.6
+          path: |
+            desktop-agent/dist/*.exe
+            desktop-agent/dist/latest.yml
+            desktop-agent/dist/*.blockmap
           if-no-files-found: error
           retention-days: 14
