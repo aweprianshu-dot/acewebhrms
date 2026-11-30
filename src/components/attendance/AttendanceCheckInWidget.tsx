@@ -200,12 +200,20 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
     ? breakSecondsFromSessions + (hasLunchSession ? 0 : stats.lunchDeductedSeconds)
     : stats.lunchDeductedSeconds;
   const netWorkingSeconds = Math.max(0, stats.elapsedTotalSeconds - allBreakSeconds);
-  const remainingWorkingSeconds = Math.max(0, netTargetMinutes * 60 - netWorkingSeconds);
-  const progressPercent =
-    netTargetMinutes > 0 ? Math.min(100, Math.round((netWorkingSeconds / (netTargetMinutes * 60)) * 100)) : 0;
+  const nightShiftRemainingSeconds = myToday?.isNightShift && myToday.expectedShiftEndAt
+    ? Math.max(0, Math.floor((new Date(myToday.expectedShiftEndAt).getTime() - now.getTime()) / 1000))
+    : Math.max(0, 8 * 60 * 60 - stats.elapsedTotalSeconds);
+  const remainingWorkingSeconds = myToday?.isNightShift
+    ? nightShiftRemainingSeconds
+    : Math.max(0, netTargetMinutes * 60 - netWorkingSeconds);
+  const progressPercent = myToday?.isNightShift
+    ? Math.min(100, Math.round((stats.elapsedTotalSeconds / (8 * 60 * 60)) * 100))
+    : netTargetMinutes > 0 ? Math.min(100, Math.round((netWorkingSeconds / (netTargetMinutes * 60)) * 100)) : 0;
   const projectedFinish =
     myToday && !myToday.checkOutTime
-      ? formatTimeInZone(new Date(now.getTime() + remainingWorkingSeconds * 1000).toISOString(), sched.officeTimezone)
+      ? myToday.isNightShift && myToday.expectedShiftEndAt
+        ? formatTimeInZone(myToday.expectedShiftEndAt, sched.officeTimezone)
+        : formatTimeInZone(new Date(now.getTime() + remainingWorkingSeconds * 1000).toISOString(), sched.officeTimezone)
       : myToday?.checkOutTime
       ? 'Shift completed'
       : 'Available after check-in';
