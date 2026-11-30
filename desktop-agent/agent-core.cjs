@@ -260,15 +260,7 @@ function createAgentController(deps) {
         }),
       });
       if (state.monitoringAllowed) {
-        const { minMinutes, maxMinutes } = resolvePolicyTiming(state);
-        const modeLabel = state.monitoringMode === 'basic' ? 'Basic activity mode' : 'Full screenshot mode';
-        publish(
-          'Monitoring ON',
-          'monitoring',
-          state.meeting
-            ? `Meeting is logged; monitoring remains active (${modeLabel}, ${minMinutes}–${maxMinutes}m).`
-            : `Working hours active (${modeLabel}, ${minMinutes}–${maxMinutes}m). Breaks pause monitoring.`
-        );
+        publish('Monitoring ON', 'monitoring');
         if (!captureTimer) {
           // Take the first permitted screenshot immediately after check-in/agent start.
           // Subsequent captures use a fresh random 5–20 minute delay.
