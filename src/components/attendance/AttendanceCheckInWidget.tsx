@@ -55,6 +55,7 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [halfDayCheckoutPrompt, setHalfDayCheckoutPrompt] = useState(false);
   const [serverClockReady, setServerClockReady] = useState(false);
   const [syncingClock, setSyncingClock] = useState(false);
   const [breakSessions, setBreakSessions] = useState<
@@ -161,9 +162,6 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
       leave.endDate >= today &&
       (leave.dayPart === 'first_half' || leave.dayPart === 'second_half'),
   );
-  const netTargetMinutes = halfDayLeaveApproved
-    ? Math.ceil(sched.netWorkingTargetMinutes / 2)
-    : sched.netWorkingTargetMinutes;
 
   useEffect(() => {
     if (!uid) {
@@ -180,6 +178,12 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
   const myToday = attendance.find((a) => a.uid === uid && a.date === today);
   const activeBreak = breakSessions.find((b) => b.status === 'active');
   const activeMeeting = meetingSessions.find((m) => m.status === 'active');
+  const netTargetMinutes = myToday?.isNightShift
+    ? (halfDayLeaveApproved ? 240 : 480)
+    : halfDayLeaveApproved ? Math.ceil(sched.netWorkingTargetMinutes / 2) : sched.netWorkingTargetMinutes;
+  const halfDayCheckoutThreshold = halfDayLeaveApproved
+    ? Math.ceil(Number(sched.halfDayThresholdMinutes ?? 270) / 2)
+    : Number(sched.halfDayThresholdMinutes ?? 270);
 
   const stats = computeShiftWorkingStats({
     record: myToday,
@@ -397,7 +401,7 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
     }
   };
 
-  const handleCheckOut = async () => {
+  const handleCheckOut = async (confirmHalfDay = false) => {
     if (!firebaseUser || !myToday || myToday.checkOutTime || busy) return;
     if (activeBreak) {
       setActionError('End your active break before checking out.');
@@ -405,6 +409,10 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
     }
     if (activeMeeting) {
       setActionError('End your active meeting before checking out.');
+      return;
+    }
+    if (!confirmHalfDay && netWorkingSeconds < halfDayCheckoutThreshold * 60) {
+      setHalfDayCheckoutPrompt(true);
       return;
     }
     if (!serverClockReady) {
@@ -918,6 +926,7 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
         <div className="flex items-center justify-between text-[11px] text-[#A1A1AA] mb-1.5">
           <span>
             Net Shift Progress (Target {netTargetLabel}
+            {myToday?.isNightShift ? ' · Night Shift (8h from check-in)' : ''}
             {halfDayLeaveApproved ? ' (half-day leave adjusted)' : ''})
             <span className="block mt-1 text-[#D4D4D8]">Projected finish time: {projectedFinish}</span>
           </span>
@@ -930,6 +939,25 @@ export const AttendanceCheckInWidget: React.FC<AttendanceCheckInWidgetProps> = (
           />
         </div>
       </div>
+
+      {halfDayCheckoutPrompt && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="half-day-checkout-title">
+          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" />
+          <section className="relative z-10 w-full max-w-md rounded-2xl border border-amber-500/30 bg-[#151922] p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="mt-0.5 h-6 w-6 text-amber-400" />
+              <div>
+                <h2 id="half-day-checkout-title" className="font-display text-lg font-bold text-white">Shift hours are incomplete</h2>
+                <p className="mt-2 text-sm text-[#D4D4D8]">You have worked {formatDurationSeconds(netWorkingSeconds)}. Required minimum is {formatDurationMinutes(halfDayCheckoutThreshold)}. Checking out now will mark this attendance as Half Day. You can stay and complete the remaining time instead.</p>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
+              <button type="button" onClick={() => { setHalfDayCheckoutPrompt(false); void handleCheckOut(true); }} className="ace-btn-primary rounded-xl px-4 py-3 text-sm font-semibold">Confirm Half Day &amp; Check Out</button>
+              <button type="button" onClick={() => setHalfDayCheckoutPrompt(false)} className="rounded-xl border border-[#3A404B] bg-[#1B1F28] px-4 py-3 text-sm font-semibold text-white">Continue Working</button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 };
