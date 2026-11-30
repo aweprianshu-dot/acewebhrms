@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feat/hrms-night-shift-payroll-birthday-monitoring
+      - fix/desktop-agent-auto-update-1-0-6
     paths:
       - "desktop-agent/**"
       - ".github/workflows/build-desktop-agent.yml"
