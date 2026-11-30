@@ -81,6 +81,8 @@ export const SelfServiceModule: React.FC<SelfServiceModuleProps> = ({ onNavigate
   const myAttendance = attendance.filter((a) => a.uid === uid).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
 
   const [phone, setPhone] = useState(employeeProfile?.phone || '');
+  const [birthDate, setBirthDate] = useState(employeeProfile?.birthDate || '');
+  const [joiningDate, setJoiningDate] = useState(employeeProfile?.joiningDate || '');
   const [address, setAddress] = useState(employeeProfile?.address || '');
   const [emergencyName, setEmergencyName] = useState(employeeProfile?.emergencyContactName || '');
   const [emergencyPhone, setEmergencyPhone] = useState(employeeProfile?.emergencyContactPhone || '');
@@ -118,6 +120,8 @@ export const SelfServiceModule: React.FC<SelfServiceModuleProps> = ({ onNavigate
 
   useEffect(() => {
     setPhone(employeeProfile?.phone || '');
+    setBirthDate(employeeProfile?.birthDate || '');
+    setJoiningDate(employeeProfile?.joiningDate || '');
     setAddress(employeeProfile?.address || '');
     setEmergencyName(employeeProfile?.emergencyContactName || '');
     setEmergencyPhone(employeeProfile?.emergencyContactPhone || '');
@@ -183,9 +187,22 @@ export const SelfServiceModule: React.FC<SelfServiceModuleProps> = ({ onNavigate
     if (!employeeProfile) return;
     setSavingProfile(true);
     setProfileNotice('');
+    const todayDate = new Date().toISOString().slice(0, 10);
+    if (birthDate && birthDate > todayDate) {
+      setProfileNotice('Date of birth cannot be in the future.');
+      setSavingProfile(false);
+      return;
+    }
+    if (joiningDate && joiningDate > todayDate) {
+      setProfileNotice('Date of joining cannot be in the future.');
+      setSavingProfile(false);
+      return;
+    }
     try {
       await updateDoc(doc(db, 'employees', employeeProfile.id), {
         phone: phone.trim(),
+        birthDate,
+        joiningDate,
         address: address.trim(),
         emergencyContactName: emergencyName.trim(),
         emergencyContactPhone: emergencyPhone.trim(),
@@ -194,7 +211,12 @@ export const SelfServiceModule: React.FC<SelfServiceModuleProps> = ({ onNavigate
         birthdayOptOut,
         updatedAt: serverTimestamp(),
       });
-      setProfileNotice('Personal contact details updated.');
+      await updateDoc(doc(db, 'directory', employeeProfile.id), {
+        joiningDate,
+        birthMonthDay: birthDate ? birthDate.slice(5) : '',
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+      setProfileNotice('Personal information updated successfully. HR may verify date details.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `employees/${employeeProfile.id}`);
     } finally {
@@ -455,6 +477,14 @@ export const SelfServiceModule: React.FC<SelfServiceModuleProps> = ({ onNavigate
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
+                  <label className="block text-xs text-[#A1A1AA] mb-1">Date of Birth</label>
+                  <input type="date" value={birthDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setBirthDate(e.target.value)} className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] focus:border-[#FF4634] focus:outline-none rounded-xl text-sm text-[#FFFFFF]" />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A1A1AA] mb-1">Date of Joining</label>
+                  <input type="date" value={joiningDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setJoiningDate(e.target.value)} className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] focus:border-[#FF4634] focus:outline-none rounded-xl text-sm text-[#FFFFFF]" />
+                </div>
+                <div>
                   <label className="block text-xs text-[#A1A1AA] mb-1">Phone Number</label>
                   <input
                     type="text"
@@ -522,7 +552,7 @@ export const SelfServiceModule: React.FC<SelfServiceModuleProps> = ({ onNavigate
                 className="ace-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingProfile ? 'Saving...' : 'Save Contact Details'}
+                {savingProfile ? 'Saving...' : 'Save Personal Information'}
               </button>
             </>
           )}
