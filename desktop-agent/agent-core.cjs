@@ -56,7 +56,7 @@ function createAgentController(deps) {
     setTimeoutFn = setTimeout,
     clearTimeoutFn = clearTimeout,
     randIntFn = randomInt,
-    agentVersion = '1.0.0',
+    agentVersion = '1.0.5',
   } = deps;
 
   let apiBase = 'http://localhost:3000';
@@ -67,11 +67,13 @@ function createAgentController(deps) {
   let running = false;
   let stateTimer = null;
   let captureTimer = null;
+  let liveViewTimer = null;
+  let livePollInFlight = false;
   let lastState = null;
 
   function publish(message, state = 'ready', detail = '') {
     if (typeof onStatusUpdate === 'function') {
-      onStatusUpdate({ message, state, detail });
+      onStatusUpdate({ message, state, detail, liveViewPolicyRequired: lastState?.liveViewPolicyRequired === true });
     }
   }
 
@@ -163,7 +165,7 @@ function createAgentController(deps) {
       if (!accepted) throw new Error('Consent is required before monitoring can start.');
       await api('/api/monitoring/consent', {
         method: 'POST',
-        body: JSON.stringify({ accepted: true, policyVersion: '2026-11-21', disclosureAccepted: true }),
+        body: JSON.stringify({ accepted: true, policyVersion: '2026-11-30-live-preview', disclosureAccepted: true }),
       });
       consentAccepted = true;
       saveAuth();
@@ -181,6 +183,29 @@ function createAgentController(deps) {
       };
     }
     return parseIntervalMinutes(stateObj?.screenshotIntervalMinutes);
+  }
+
+  async function pollLiveView() {
+    if (!running || livePollInFlight || !consentAccepted) return;
+    livePollInFlight = true;
+    try {
+      const request = await api('/api/monitoring/live-view/request');
+      if (!request.active) return;
+      const state = await api('/api/monitoring/state');
+      lastState = state;
+      if (!state.monitoringAllowed || !state.liveViewAllowed) return;
+      const screenshot = await captureScreenshot();
+      const screenshotBase64 = Buffer.isBuffer(screenshot) ? screenshot.toString('base64') : String(screenshot);
+      await api('/api/monitoring/live-view/frame', {
+        method: 'POST',
+        body: JSON.stringify({ screenshotBase64 }),
+      });
+      publish('Authorized live preview is active.', 'live_view', 'Your screen is currently being previewed by an authorized HRMS administrator.');
+    } catch (error) {
+      publish(error.message || 'Live preview connection failed.', 'warning');
+    } finally {
+      livePollInFlight = false;
+    }
   }
 
   async function captureAndUpload() {
@@ -295,14 +320,19 @@ function createAgentController(deps) {
     stateTimer = setIntervalFn(() => {
       void checkStateAndHeartbeat();
     }, 30000);
+    liveViewTimer = setIntervalFn(() => {
+      void pollLiveView();
+    }, 2500);
   }
 
   function stop() {
     running = false;
     clearIntervalFn(stateTimer);
     clearTimeoutFn(captureTimer);
+    clearIntervalFn(liveViewTimer);
     stateTimer = null;
     captureTimer = null;
+    liveViewTimer = null;
     publish('Monitoring OFF. Agent is stopped.', 'paused');
   }
 
@@ -334,6 +364,7 @@ function createAgentController(deps) {
       captureIntervalMinutes: `${minMinutes}-${maxMinutes}`,
       authenticated: Boolean(refreshToken),
       consentAccepted,
+      liveViewPolicyRequired: lastState?.liveViewPolicyRequired === true,
       captureScheduled: Boolean(captureTimer),
       apiBase,
     };
@@ -349,6 +380,7 @@ function createAgentController(deps) {
     stop,
     withdraw,
     captureAndUpload,
+    pollLiveView,
     checkStateAndHeartbeat,
     scheduleCapture,
     getStatus,
