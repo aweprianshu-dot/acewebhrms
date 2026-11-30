@@ -76,7 +76,15 @@ export const AnnouncementsModule: React.FC = () => {
   }, [uid, readsLoaded, reads, announcements, birthdayPopup, dismissedBirthdayIds]);
 
 
-  const birthdayTargets = useMemo(() => employees.filter((emp) => emp.status === 'active' && (isHR || (isTeamLead && (emp.teamLeadUid === uid || emp.reportingManagerUid === uid || (employeeProfile?.teamId && emp.teamId === employeeProfile.teamId)))) , [employees, isHR, isTeamLead, uid, employeeProfile?.teamId]);
+  const birthdayTargets = useMemo(
+    () => employees.filter((emp) => {
+      if (emp.status !== 'active') return false;
+      if (isHR) return true;
+      if (!isTeamLead) return false;
+      return emp.teamLeadUid === uid || emp.reportingManagerUid === uid || Boolean(employeeProfile?.teamId && emp.teamId === employeeProfile.teamId);
+    }),
+    [employees, isHR, isTeamLead, uid, employeeProfile?.teamId],
+  );
 
   const openBirthdayEditor = () => {
     setBirthdaySaveError('');
