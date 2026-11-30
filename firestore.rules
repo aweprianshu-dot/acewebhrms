@@ -778,7 +778,8 @@ service cloud.firestore {
         && incoming().id == existing().id
         && (
           isHR() || isSuperAdmin() ||
-          (existing().uid == '' && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt']))
+          (existing().uid == '' && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])) ||
+          (isActiveMember() && existing().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['joiningDate', 'birthMonthDay', 'updatedAt']))
         );
       allow delete: if isSuperAdmin();
     }
@@ -809,7 +810,7 @@ service cloud.firestore {
           isSuperAdmin() ||
           isHR() ||
           (existing().email == request.auth.token.email && existing().uid == '' && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])) ||
-          (existing().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'address', 'avatarUrl', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation', 'timezone', 'birthdayOptOut', 'updatedAt']))
+          (existing().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'address', 'avatarUrl', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation', 'timezone', 'birthdayOptOut', 'birthDate', 'joiningDate', 'updatedAt']))
         );
       allow delete: if isSuperAdmin();
     }

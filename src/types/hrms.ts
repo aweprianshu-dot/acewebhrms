@@ -168,6 +168,10 @@ export interface AttendanceRecord {
   lateMinutes?: number;
   latePenaltyDays?: number;
   earlyDepartureMinutes?: number;
+  overtimeMinutes?: number;
+  isNightShift?: boolean;
+  expectedShiftEndAt?: string;
+  scheduledShiftMinutes?: number;
   officeTimezone?: string;
   correctionId?: string;
   status: AttendanceStatus;
@@ -259,6 +263,7 @@ export interface LeaveBalance {
   emergencyUsed: number;
   unpaidUsed: number;
   carriedForwardDays?: number;
+  paidAccruedThroughMonth?: number;
   lastResetYear?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
