@@ -56,7 +56,7 @@ function createAgentController(deps) {
     setTimeoutFn = setTimeout,
     clearTimeoutFn = clearTimeout,
     randIntFn = randomInt,
-    agentVersion = '1.0.0',
+    agentVersion = '1.0.5',
   } = deps;
 
   let apiBase = 'http://localhost:3000';
