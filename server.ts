@@ -784,6 +784,7 @@ async function startServer() {
       const startMinutes = minutesOfDay(employee.policy.workStartTime, 570);
       const endMinutes = minutesOfDay(employee.policy.workEndTime, 1110);
       const halfDayThresholdBase = Number(employee.policy.halfDayThresholdMinutes ?? 270);
+      const confirmHalfDay = req.body?.confirmHalfDay === true;
       const result = await adminDb.runTransaction(async (tx) => {
         const recordSnaps = await Promise.all(recordRefs.map((ref) => tx.get(ref)));
         const activeIndex = recordSnaps.findIndex((snap) => {
@@ -829,7 +830,7 @@ async function startServer() {
         const earlyDepartureMinutes = expectedEndMs ? Math.max(0, Math.ceil((expectedEndMs - now.getTime()) / 60000)) : Math.max(0, endMinutes - outMinutes);
         const isEarlyDeparture = earlyDepartureMinutes > 0;
         const overtimeMinutes = record.isNightShift ? Math.max(0, elapsedMinutes - 480) : 0;
-        const status = resolveCheckoutStatus({
+        const status = confirmHalfDay ? 'half_day' : resolveCheckoutStatus({
           currentStatus: String(record.status || 'present'),
           workingMinutes,
           halfDayThreshold,

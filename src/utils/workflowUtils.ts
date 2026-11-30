@@ -651,7 +651,8 @@ export function accrueMonthlyPaidLeave(
   targetMonth: number,
 ): LeaveBalance {
   const month = Math.max(1, Math.min(12, Math.floor(targetMonth)));
-  const monthlyCredit = Math.max(0, Number(policy.paidAnnual ?? 12)) / 12;
+  // Company rule: exactly one paid leave is earned per calendar month, regardless of legacy policy values.
+  const monthlyCredit = 1;
   const carryLimit = Math.max(0, Number(policy.maxCarryForwardPaid ?? 10));
   const carryEnabled = policy.carryForwardEnabled !== false;
   let carry = Math.max(0, Number(balance.carriedForwardDays || 0));
