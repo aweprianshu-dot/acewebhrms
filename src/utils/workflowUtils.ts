@@ -596,8 +596,9 @@ export function computeCarryForwardReset(
     casualUsed: 0,
     sickTotal: policy.sickAnnual,
     sickUsed: 0,
-    paidTotal: policy.paidAnnual + carryDays,
+    paidTotal: carryDays + Math.max(0, Number(policy.paidAnnual ?? 12)) / 12,
     paidUsed: 0,
+    paidAccruedThroughMonth: 1,
     emergencyTotal: policy.emergencyAnnual,
     emergencyUsed: 0,
     unpaidUsed: 0,
@@ -668,7 +669,8 @@ export function accrueMonthlyPaidLeave(
     // Preserve the unused legacy annual allotment during the one-time migration.
     legacyUnused = Math.max(0, Number(balance.paidTotal || 0) - paidUsed);
   }
-  const earned = carry + legacyUnused + monthlyCredit * month;
+  carry += legacyUnused;
+  const earned = carry + monthlyCredit * month;
   const total = Math.max(paidUsed, earned);
   return {
     ...balance,
