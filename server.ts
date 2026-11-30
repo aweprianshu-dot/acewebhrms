@@ -622,6 +622,40 @@ async function startServer() {
   });
 
 
+  app.post('/api/employees/update-birthday', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
+      const body = z.object({ employeeId: z.string().min(1).max(128), birthDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).or(z.literal('')) }).safeParse(req.body);
+      if (!body.success) { res.status(400).json({ error: 'Employee ID and valid birthday are required.' }); return; }
+      const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
+      const actorRole = String(actorRoleSnap.data()?.role || (req.user.email === 'awe.prianshu@gmail.com' ? 'super_admin' : ''));
+      if (!['super_admin', 'hr_manager', 'team_lead'].includes(actorRole)) { res.status(403).json({ error: 'Only HR, Super Admin, or the employee Team Lead can update birthday details.' }); return; }
+      const employeeRef = adminDb.collection('employees').doc(body.data.employeeId);
+      const employeeSnap = await employeeRef.get();
+      if (!employeeSnap.exists) { res.status(404).json({ error: 'Employee record not found.' }); return; }
+      const target = employeeSnap.data()!;
+      if (actorRole === 'team_lead') {
+        const actorSnap = await adminDb.collection('employees').where('uid', '==', req.user.uid).limit(1).get();
+        const actor = actorSnap.empty ? null : actorSnap.docs[0]!.data();
+        const sameTeam = Boolean(target.teamLeadUid === req.user.uid || target.reportingManagerUid === req.user.uid || (actor?.teamId && target.teamId === actor.teamId));
+        if (!sameTeam || target.status !== 'active') { res.status(403).json({ error: 'Team Leads can only update birthdays for active employees in their own team.' }); return; }
+      }
+      const birthMonthDay = body.data.birthDate ? body.data.birthDate.slice(5) : '';
+      const batch = adminDb.batch();
+      batch.update(employeeRef, { birthDate: body.data.birthDate, updatedAt: FieldValue.serverTimestamp() });
+      const directoryRef = adminDb.collection('directory').doc(String(target.id || employeeSnap.id));
+      const directorySnap = await directoryRef.get();
+      if (directorySnap.exists) batch.update(directoryRef, { birthMonthDay, updatedAt: FieldValue.serverTimestamp() });
+      const auditRef = adminDb.collection('auditLogs').doc();
+      batch.set(auditRef, { id: auditRef.id, actorUid: req.user.uid, actorEmail: req.user.email || '', actorRole, action: 'EMPLOYEE_BIRTHDAY_UPDATED', targetCollection: 'employees', targetId: employeeSnap.id, summary: 'Updated birthday details for ' + String(target.fullName || 'employee'), createdAt: FieldValue.serverTimestamp() });
+      await batch.commit();
+      res.json({ success: true, employeeId: employeeSnap.id, birthDate: body.data.birthDate, birthMonthDay });
+    } catch (error) {
+      const iamBlocked = isPermissionDeniedError(error);
+      res.status(iamBlocked ? 503 : 400).json({ error: error instanceof Error ? error.message : 'Unable to update birthday.', iamBlocked });
+    }
+  });
+
   app.post('/api/attendance/break-start', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
