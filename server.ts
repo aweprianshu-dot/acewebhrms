@@ -1081,7 +1081,7 @@ async function startServer() {
         res.status(409).json({ error: 'Employee must first accept the updated live-preview monitoring policy in the desktop agent.' }); return;
       }
       const heartbeat = new Date(String(statusSnap.data()?.lastHeartbeat || '')).getTime();
-      if (!Number.isFinite(heartbeat) || Date.now() - heartbeat > 90000) { res.status(409).json({ error: 'Employee desktop agent is offline.' }); return; }
+      if (!Number.isFinite(heartbeat) || Date.now() - heartbeat > 90000 || statusSnap.data()?.state !== 'monitoring') { res.status(409).json({ error: 'Employee desktop agent is offline or monitoring is not active.' }); return; }
       const now = Date.now();
       const sessionRef = adminDb.collection('monitoringLiveSessions').doc(targetUid);
       await sessionRef.set({
@@ -1159,7 +1159,22 @@ async function startServer() {
         res.status(409).json({ error: 'No active live preview session.' }); return;
       }
       const consentSnap = await adminDb.collection('monitoringConsents').doc(uid).get();
-      if (consentSnap.data()?.policyVersion !== '2026-11-30-live-preview') { res.status(403).json({ error: 'Updated live-preview policy required.' }); return; }
+      if (consentSnap.data()?.accepted !== true || consentSnap.data()?.policyVersion !== '2026-11-30-live-preview') { res.status(403).json({ error: 'Updated live-preview policy required.' }); return; }
+      const employee = await loadActiveEmployee(uid, req.user?.email);
+      const now = new Date();
+      const attendanceSnaps = await Promise.all(attendanceDateCandidates(now, employee.timezone).map((d) => adminDb.collection('attendance').doc(uid + '_' + d).get()));
+      const attendanceSnap = attendanceSnaps.find((snap) => {
+        if (!snap.exists) return false;
+        const row = snap.data()!;
+        const startedAt = new Date(String(row.checkInTime || '')).getTime();
+        return Boolean(row.checkInTime) && !row.checkOutTime && Number.isFinite(startedAt) && now.getTime() - startedAt <= 16 * 60 * 60 * 1000;
+      });
+      if (!attendanceSnap) { res.status(409).json({ error: 'Live preview is available only during checked-in working hours.' }); return; }
+      const shiftDate = String(attendanceSnap.data()?.date || dateInTimezone(now, employee.timezone));
+      const breaks = await adminDb.collection('breakSessions').where('uid','==',uid).get();
+      if (breaks.docs.some((d) => [shiftDate, dateInTimezone(now, employee.timezone)].includes(String(d.data().date)) && d.data().status === 'active')) {
+        res.status(409).json({ error: 'Live preview pauses during recorded breaks.' }); return;
+      }
       const encoded = String(req.body?.screenshotBase64 || '');
       if (!encoded || encoded.length > 700_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
         res.status(400).json({ error: 'Invalid or oversized live frame.' }); return;
