@@ -44,6 +44,7 @@ import {
   type ParsedServiceAccountResult,
 } from './src/server/firebaseAdminConfig.ts';
 import { resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
+import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2311,6 +2312,29 @@ async function startServer() {
     } catch (error) { logSchedulerError('Monitoring retention cleanup', error); }
   }, 24 * 60 * 60 * 1000);
   monitoringRetentionTimer.unref?.();
+
+  // Monthly paid leave accrual: one day per calendar month (idempotent by year/month marker).
+  const runMonthlyPaidLeaveAccrual = async () => {
+    try {
+      const localDate = dateInTimezone(new Date(), 'Asia/Kolkata');
+      const targetYear = Number(localDate.slice(0, 4));
+      const targetMonth = Number(localDate.slice(5, 7));
+      const [policySnap, balancesSnap] = await Promise.all([
+        adminDb.collection('settings').doc('leavePolicy').get(),
+        adminDb.collection('leaveBalances').get(),
+      ]);
+      const policy = { paidAnnual: 12, casualAnnual: 12, sickAnnual: 10, emergencyAnnual: 5, carryForwardEnabled: true, maxCarryForwardPaid: 10, ...(policySnap.data() || {}) };
+      for (const balanceDoc of balancesSnap.docs) {
+        const current = balanceDoc.data();
+        if (Number(current.year || targetYear) === targetYear && Number(current.paidAccruedThroughMonth || 0) === targetMonth) continue;
+        const next = accrueMonthlyPaidLeave(current as any, policy as any, targetYear, targetMonth);
+        await balanceDoc.ref.update({ ...next, updatedAt: FieldValue.serverTimestamp() });
+      }
+    } catch (error) { logSchedulerError('Monthly paid leave accrual', error); }
+  };
+  void runMonthlyPaidLeaveAccrual();
+  const paidLeaveAccrualTimer = setInterval(() => void runMonthlyPaidLeaveAccrual(), 60 * 60 * 1000);
+  paidLeaveAccrualTimer.unref?.();
 
   // Daily birthday and work-anniversary cards. The employee's configured timezone determines the local date.
   const announcementTimer = setInterval(async () => {
