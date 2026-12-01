@@ -138,12 +138,13 @@ service cloud.firestore {
         && data.status in ['active', 'inactive', 'onboarding', 'offboarding']
         && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000))
+        && (!('hrDocuments' in data) || (data.hrDocuments is list && data.hrDocuments.size() <= 50))
         && (!('birthMonthDay' in data) || (data.birthMonthDay is string && data.birthMonthDay.size() <= 10));
     }
 
     function isValidEmployeeProfile(data) {
       return data.keys().hasAll(['id', 'employeeCode', 'fullName', 'email', 'departmentId', 'departmentName', 'designation', 'joiningDate', 'employmentType', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'uid', 'employeeCode', 'fullName', 'avatarUrl', 'email', 'phone', 'address', 'departmentId', 'departmentName', 'designation', 'joiningDate', 'birthDate', 'birthdayOptOut', 'probationEndDate', 'probationStatus', 'employmentType', 'reportingManagerUid', 'reportingManagerName', 'teamId', 'teamName', 'teamLeadUid', 'teamLeadName', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation', 'timezone', 'countryCode', 'shiftStartTime', 'shiftEndTime', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'employeeCode', 'fullName', 'avatarUrl', 'hrDocuments', 'email', 'phone', 'address', 'departmentId', 'departmentName', 'designation', 'joiningDate', 'birthDate', 'birthdayOptOut', 'probationEndDate', 'probationStatus', 'employmentType', 'reportingManagerUid', 'reportingManagerName', 'teamId', 'teamName', 'teamLeadUid', 'teamLeadName', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation', 'timezone', 'countryCode', 'shiftStartTime', 'shiftEndTime', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.employeeCode is string && data.employeeCode.size() >= 2 && data.employeeCode.size() <= 32
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
