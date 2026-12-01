@@ -488,7 +488,17 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
         }
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'employees');
+      console.error('Employee save failed:', err);
+      const raw = err instanceof Error ? err.message : String(err);
+      let readable = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        readable = parsed.error || raw;
+      } catch {
+        // Keep original error text if it isn't JSON.
+      }
+      setStatusMsg(`Employee save failed: ${readable}`);
+      window.alert(`Employee details were NOT saved.\n\nReason: ${readable}\n\nCheck Firestore permissions/rules and required fields, then retry.`);
     } finally {
       setSaving(false);
     }
