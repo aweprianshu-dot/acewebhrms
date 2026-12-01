@@ -53,8 +53,38 @@ const WorkspaceShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [toast, setToast] = useState<NotificationItem | null>(null);
+  const [birthdayPopup, setBirthdayPopup] = useState<DirectoryEntry | null>(null);
   const seenNotifIds = useRef<Set<string>>(new Set());
   const seededNotifs = useRef(false);
+
+  // Birthday reminders: previous-day toast and a once-per-day celebration popup.
+  useEffect(() => {
+    if (!firebaseUser || dataLoading || !directory.length) return;
+    const today = new Date();
+    const todayKey = today.toISOString().slice(0, 10);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const monthDay = (d: Date) => d.toISOString().slice(5, 10);
+    const todays = directory.filter((e) => e.status === 'active' && e.birthMonthDay === monthDay(today));
+    const tomorrows = directory.filter((e) => e.status === 'active' && e.birthMonthDay === monthDay(tomorrow));
+    const prevKey = 'acehrms-birthday-reminder-' + todayKey;
+    if (tomorrows.length && localStorage.getItem(prevKey) !== '1') {
+      const first = tomorrows[0];
+      setToast({
+        id: 'birthday-eve-' + todayKey,
+        recipientUid: firebaseUser.uid,
+        title: tomorrows.length === 1 ? 'Birthday Tomorrow 🎂' : 'Birthdays Tomorrow 🎂',
+        message: tomorrows.map((e) => e.fullName).join(', ') + (tomorrows.length === 1 ? ' has a birthday tomorrow!' : ' have birthdays tomorrow!'),
+        type: 'system', linkTab: 'employees', read: false, emailSent: false,
+      });
+      localStorage.setItem(prevKey, '1');
+    }
+    const popupKey = 'acehrms-birthday-popup-' + todayKey;
+    if (todays.length && localStorage.getItem(popupKey) !== '1') {
+      setBirthdayPopup(todays[0]);
+      localStorage.setItem(popupKey, '1');
+    }
+  }, [firebaseUser, directory, dataLoading]);
 
   // Branded opening splash timer (~900ms minimum so logo & animated indicator render smoothly)
   useEffect(() => {
@@ -243,6 +273,20 @@ const WorkspaceShell: React.FC = () => {
         onClose={() => setNotifOpen(false)}
         onNavigateTab={setActiveTab}
       />
+
+      {birthdayPopup && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <button className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setBirthdayPopup(null)} aria-label="Close birthday popup" />
+          <div className="relative w-full max-w-lg rounded-3xl border border-[#FF6A33]/40 bg-[#151922] p-8 text-center shadow-2xl">
+            <div className="text-5xl mb-3">🎉🎂🎉</div>
+            {birthdayPopup.avatarUrl ? <img src={birthdayPopup.avatarUrl} alt={birthdayPopup.fullName} className="mx-auto h-28 w-28 rounded-full object-cover border-4 border-[#FF6A33] mb-4" /> : <div className="mx-auto mb-4 flex h-28 w-28 items-center justify-center rounded-full bg-[#FF6A33]/15 text-3xl font-bold text-[#FF6A33]">{birthdayPopup.fullName.split(' ').map((s) => s[0]).slice(0,2).join('')}</div>}
+            <h2 className="text-2xl font-bold text-white">Happy Birthday, {birthdayPopup.fullName}!</h2>
+            <p className="mt-2 text-sm text-[#A1A9B8]">{birthdayPopup.designation} · {birthdayPopup.departmentName}</p>
+            <p className="mt-4 text-lg text-white">Let’s all wish them a wonderful birthday! 🎈</p>
+            <button onClick={() => setBirthdayPopup(null)} className="mt-6 rounded-xl bg-gradient-to-r from-[#FF4634] to-[#FF6A33] px-6 py-3 text-sm font-semibold text-white">Celebrate 🎊</button>
+          </div>
+        </div>
+      )}
 
       {/* Real-time Popup Notification Toast */}
       {toast && (
