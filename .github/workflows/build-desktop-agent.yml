@@ -1,17 +1,20 @@
-name: Build ACE HRMS Windows Monitoring Agent
+name: Build and Publish ACE HRMS Windows Monitoring Agent
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - feat/hrms-night-shift-payroll-birthday-monitoring
-      - fix/desktop-agent-auto-update-1-0-6
+      - main
     paths:
       - "desktop-agent/**"
       - ".github/workflows/build-desktop-agent.yml"
 
 permissions:
   contents: write
+
+concurrency:
+  group: ace-monitoring-agent-release
+  cancel-in-progress: false
 
 jobs:
   build-windows-agent:
@@ -24,34 +27,35 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: desktop-agent/package-lock.json
 
-      - name: Install desktop agent dependencies
+      - name: Install locked dependencies
         working-directory: desktop-agent
-        run: npm install
+        run: npm ci
 
-      # Build locally only. Publishing each artifact through electron-builder
-      # caused a race while it tried to create the same GitHub release twice.
-      - name: Build Windows installer without publishing
+      - name: Build one Windows installer
         working-directory: desktop-agent
         run: npm run dist:win -- --publish never
 
-      - name: Generate electron-updater metadata
+      - name: Generate and validate updater metadata from exact installer
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
           $version = $package.version
-          $installer = Get-ChildItem "desktop-agent/dist" -Filter "*.exe" | Select-Object -First 1
-          if (-not $installer) { throw "Windows installer EXE was not generated." }
-
-          $hash = (Get-FileHash $installer.FullName -Algorithm SHA512).Hash
-          $bytes = for ($i = 0; $i -lt $hash.Length; $i += 2) {
-            [Convert]::ToByte($hash.Substring($i, 2), 16)
-          }
-          $sha512 = [Convert]::ToBase64String([byte[]]$bytes)
-          $size = (Get-Item $installer.FullName).Length
+          $installers = @(Get-ChildItem "desktop-agent/dist" -Filter "*.exe")
+          if ($installers.Count -ne 1) { throw "Expected exactly one EXE, found $($installers.Count)." }
+          $installer = $installers[0]
           $blockmap = "$($installer.FullName).blockmap"
-          if (-not (Test-Path $blockmap)) { throw "Installer blockmap is missing: $blockmap" }
+          if (-not (Test-Path $blockmap)) { throw "Installer blockmap missing." }
 
+          $hexHash = (Get-FileHash $installer.FullName -Algorithm SHA512).Hash
+          $hashBytes = for ($i = 0; $i -lt $hexHash.Length; $i += 2) {
+            [Convert]::ToByte($hexHash.Substring($i, 2), 16)
+          }
+          $sha512 = [Convert]::ToBase64String([byte[]]$hashBytes)
+          $size = (Get-Item $installer.FullName).Length
           $releaseDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
           $metadata = @"
           version: $version
@@ -63,46 +67,66 @@ jobs:
           sha512: $sha512
           releaseDate: '$releaseDate'
           "@
-          Set-Content -Path "desktop-agent/dist/latest.yml" -Value $metadata -Encoding utf8
+          $metadata | Set-Content -Path "desktop-agent/dist/latest.yml" -Encoding utf8
+          $readBack = Get-Content "desktop-agent/dist/latest.yml" -Raw
+          if ($readBack -notmatch [regex]::Escape($installer.Name)) { throw "latest.yml filename mismatch" }
+          if ($readBack -notmatch [regex]::Escape($sha512)) { throw "latest.yml SHA-512 mismatch" }
+          if ($readBack -notmatch "size: $size") { throw "latest.yml size mismatch" }
+          Write-Host "Verified installer: $($installer.Name), size=$size, SHA-512=$sha512"
 
-          Write-Host "Generated latest.yml for version $version"
-          Write-Host "Installer: $($installer.Name), size: $size bytes"
-
-      - name: Upload installer and updater metadata to existing GitHub release
+      - name: Create clean versioned release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
         run: |
           $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
           $tag = "v$($package.version)"
-          gh release view $tag --repo $env:GITHUB_REPOSITORY
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --title "ACE HRMS Monitoring Agent $($package.version)" --notes "Installer and updater metadata are generated from the same build. Published checksum is verified." 
+          if ($LASTEXITCODE -ne 0) {
+            gh release view $tag --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "Could not create or find release $tag" }
+          }
+
+      - name: Upload exact installer, blockmap and metadata
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
+          $tag = "v$($package.version)"
           $installer = Get-ChildItem "desktop-agent/dist" -Filter "*.exe" | Select-Object -First 1
           $blockmap = "$($installer.FullName).blockmap"
-          gh release upload $tag $installer.FullName "desktop-agent/dist/latest.yml" $blockmap --repo $env:GITHUB_REPOSITORY --clobber
+          gh release upload $tag $installer.FullName $blockmap "desktop-agent/dist/latest.yml" --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Release asset upload failed." }
 
-      - name: Verify release assets
+      - name: Download release assets and verify published checksum
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
         run: |
           $package = Get-Content "desktop-agent/package.json" -Raw | ConvertFrom-Json
           $tag = "v$($package.version)"
-          $assets = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
-          $names = @($assets.assets | ForEach-Object { $_.name })
-          foreach ($required in @("latest.yml")) {
-            if ($names -notcontains $required) { throw "Release is missing $required" }
-          }
-          if (-not ($names | Where-Object { $_ -like "*.exe" })) { throw "Release is missing the Windows installer." }
-          if (-not ($names | Where-Object { $_ -like "*.blockmap" })) { throw "Release is missing the installer blockmap." }
-          Write-Host "Verified release assets: $($names -join ', ')"
+          $temp = Join-Path $env:RUNNER_TEMP "ace-release-verify"
+          New-Item -ItemType Directory -Force $temp | Out-Null
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "*.exe" --dir $temp --clobber
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "latest.yml" --dir $temp --clobber
+          $publishedExe = @(Get-ChildItem $temp -Filter "*.exe")
+          if ($publishedExe.Count -ne 1) { throw "Published release must contain exactly one EXE." }
+          $hexHash = (Get-FileHash $publishedExe[0].FullName -Algorithm SHA512).Hash
+          $hashBytes = for ($i = 0; $i -lt $hexHash.Length; $i += 2) { [Convert]::ToByte($hexHash.Substring($i,2),16) }
+          $publishedHash = [Convert]::ToBase64String([byte[]]$hashBytes)
+          $yml = Get-Content (Join-Path $temp "latest.yml") -Raw
+          if ($yml -notmatch [regex]::Escape($publishedHash)) { throw "Published installer SHA-512 does not match latest.yml." }
+          if ($yml -notmatch [regex]::Escape($publishedExe[0].Name)) { throw "Published latest.yml points to another installer." }
+          Write-Host "Published release checksum verified: $publishedHash"
 
-      - name: Upload installer and updater metadata artifact
+      - name: Upload build artifact for backup
         uses: actions/upload-artifact@v4
         with:
-          name: ACE-HRMS-Monitoring-Agent-Windows-1.0.6
+          name: ACE-HRMS-Monitoring-Agent-Windows-1.0.7
           path: |
             desktop-agent/dist/*.exe
             desktop-agent/dist/latest.yml
             desktop-agent/dist/*.blockmap
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
