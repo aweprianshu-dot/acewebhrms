@@ -48,7 +48,6 @@ export const AuthPortal: React.FC = () => {
   const { isLight, toggleTheme } = useThemeMode();
 
   const [view, setView] = useState<AuthView>('login');
-  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
@@ -72,7 +71,7 @@ export const AuthPortal: React.FC = () => {
       return 'Invalid 6-digit authenticator code. Please try the current code from your authenticator app.';
     }
     if (msg.includes('auth/operation-not-allowed')) {
-      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication -> Sign-in method -> Email/Password). Enable it in Firebase Console or use Continue with Google below.';
+      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication -> Sign-in method -> Email/Password). Enable it in Firebase Console.';
     }
     if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password')) {
       return 'Invalid email or password. Please verify your credentials.';
@@ -560,12 +559,9 @@ export const AuthPortal: React.FC = () => {
     <div className="min-h-screen bg-[#0B0D12] text-[#F5F5F5] grid lg:grid-cols-12">
       {/* Left Architectural Showcase (stays rich dark over photo in both modes) */}
       <div className="hidden lg:flex lg:col-span-7 relative overflow-hidden border-r border-[#252B36]">
-        <img
-          src={officeImg}
-          alt="ACE Web Experts executive workspace"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        <video autoPlay muted loop playsInline poster={officeImg} className="absolute inset-0 w-full h-full object-cover" aria-label="ACE office background video">
+          <source src="/office-background.mp4" type="video/mp4" />
+        </video>
         <div
           className="absolute inset-0"
           style={{
@@ -619,49 +615,17 @@ export const AuthPortal: React.FC = () => {
           <div className="mb-7">
             <h2 className="font-display text-2xl font-bold text-[#F5F5F5]">
               {view === 'login' && 'Sign in to ACE HRMS'}
-              {view === 'signup' && 'Create Employee Account'}
+              
               {view === 'forgot' && 'Reset Password'}
             </h2>
             <p className="text-sm text-[#A1A9B8] mt-1.5">
               {view === 'login' && 'Access your ACE Web Experts HR workspace'}
-              {view === 'signup' && 'Register with your work email to claim an HR invitation'}
+              
               {view === 'forgot' && 'Receive a secure password reset link via email'}
             </p>
           </div>
 
-          {/* Auth Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-[#151922] border border-[#252B36] rounded-xl mb-6">
-            <button
-              type="button"
-              onClick={() => {
-                setView('login');
-                setError(null);
-                setNotice(null);
-              }}
-              className={`py-2 text-xs font-medium rounded-lg transition-all ${
-                view === 'login'
-                  ? 'ace-on-accent bg-gradient-to-r from-[#FF4634] to-[#FF6A33] text-white shadow-sm'
-                  : 'text-[#A1A9B8] hover:text-[#F5F5F5]'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView('signup');
-                setError(null);
-                setNotice(null);
-              }}
-              className={`py-2 text-xs font-medium rounded-lg transition-all ${
-                view === 'signup'
-                  ? 'ace-on-accent bg-gradient-to-r from-[#FF4634] to-[#FF6A33] text-white shadow-sm'
-                  : 'text-[#A1A9B8] hover:text-[#F5F5F5]'
-              }`}
-            >
-              Sign Up
-            </button>
-          </div>
+          {/* Account creation is HR-managed; only sign-in is available here. */}
 
           {error && (
             <div className="mb-5 p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 leading-relaxed">
@@ -727,65 +691,6 @@ export const AuthPortal: React.FC = () => {
                 className="w-full flex items-center justify-center gap-2 py-2.5 px-4 ace-btn-primary disabled:opacity-60 text-sm font-medium rounded-xl"
               >
                 <span>{busy ? 'Signing in...' : 'Sign In'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          )}
-
-          {view === 'signup' && (
-            <form onSubmit={handleSignup} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-[#F5F5F5] mb-1.5">Full Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-[#A1A9B8] absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Alex Morgan"
-                    className="w-full pl-10 pr-3.5 py-2.5 bg-[#151922] border border-[#252B36] rounded-xl text-sm text-[#F5F5F5] placeholder-[#A1A9B8]/60 focus:outline-none focus:border-[#FF4634]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#F5F5F5] mb-1.5">Work Email</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#A1A9B8] absolute left-3.5 top-3" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@acewebexperts.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 bg-[#151922] border border-[#252B36] rounded-xl text-sm text-[#F5F5F5] placeholder-[#A1A9B8]/60 focus:outline-none focus:border-[#FF4634]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#F5F5F5] mb-1.5">Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#A1A9B8] absolute left-3.5 top-3" />
-                  <input
-                    type="password"
-                    required
-                    minLength={12}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 12 chars (Aa1!)"
-                    className="w-full pl-10 pr-3.5 py-2.5 bg-[#151922] border border-[#252B36] rounded-xl text-sm text-[#F5F5F5] placeholder-[#A1A9B8]/60 focus:outline-none focus:border-[#FF4634]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 ace-btn-primary disabled:opacity-60 text-sm font-medium rounded-xl"
-              >
-                <span>{busy ? 'Creating Account...' : 'Create Account'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
