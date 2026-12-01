@@ -8,10 +8,7 @@ import {
   CalendarOff,
   Wallet,
   Briefcase,
-  ClipboardCheck,
-  UserMinus,
   Award,
-  Target,
   Megaphone,
   Bell,
   BarChart3,
@@ -19,7 +16,6 @@ import {
   CalendarDays,
   Workflow,
   Camera,
-  Network,
   X,
 } from 'lucide-react';
 import { AceBrandMark } from '../common/AceBrandMark';
@@ -54,17 +50,13 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'work_hub', label: 'Work Hub', section: 'WORK', icon: CalendarDays, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
   { id: 'advanced_operations', label: 'Advanced Operations', section: 'ADVANCED', icon: Workflow, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
   { id: 'monitoring', label: 'Screen Monitoring', section: 'MONITORING', icon: Camera, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'] },
-  { id: 'org_chart', label: 'Organization Chart', section: 'PEOPLE_INSIGHTS', icon: Network, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'] },
   { id: 'tasks', label: 'Task Management', section: 'PEOPLE', icon: ListTodo, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
   { id: 'leave', label: 'Leave Management', section: 'PEOPLE', icon: CalendarOff, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
 
   { id: 'payroll', label: 'Payroll', section: 'OPERATIONS', icon: Wallet, roles: ['super_admin', 'hr_manager'] },
   { id: 'recruitment', label: 'Recruitment', section: 'OPERATIONS', icon: Briefcase, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'] },
-  { id: 'onboarding', label: 'Onboarding', section: 'OPERATIONS', icon: ClipboardCheck, roles: ['super_admin', 'hr_manager', 'employee'] },
-  { id: 'offboarding', label: 'Offboarding', section: 'OPERATIONS', icon: UserMinus, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
 
   { id: 'performance', label: 'Performance', section: 'PERFORMANCE', icon: Award, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
-  { id: 'goals', label: 'Goals and OKRs', section: 'PERFORMANCE', icon: Target, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
 
   { id: 'announcements', label: 'Announcements', section: 'COMMUNICATION', icon: Megaphone, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
   { id: 'notifications', label: 'Notifications', section: 'COMMUNICATION', icon: Bell, roles: ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'] },
@@ -79,7 +71,6 @@ const SECTIONS: NavSection[] = [
   'WORK',
   'ADVANCED',
   'MONITORING',
-  'PEOPLE_INSIGHTS',
   'OPERATIONS',
   'PERFORMANCE',
   'COMMUNICATION',
