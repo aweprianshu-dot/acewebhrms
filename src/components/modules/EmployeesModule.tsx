@@ -21,7 +21,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useHrmsData } from '../../contexts/HrmsDataContext';
-import { makeId, uploadToStorage, writeAuditLog, apiRequest, getEmailProviderStatus } from '../../services/hrmsApi';
+import { makeId, uploadToStorage, writeAuditLog, apiRequest } from '../../services/hrmsApi';
 import { exportToCsv, exportToXlsx, formatCurrency } from '../../utils/exportUtils';
 import type { EmployeeProfile, EmployeeStatus, EmploymentType, UserRole } from '../../types/hrms';
 
@@ -460,32 +460,26 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
           summary: `Created employee ${fullName.trim()} (${employeeCode.trim()}) with ${inviteRole} invitation`,
         });
 
-        // Send invitation and surface delivery outcome; never silently swallow failures.
-        let inviteDelivered = false;
-        let inviteFailure = '';
+        // Attempt real email invitation notification only if SMTP provider is configured
         try {
-          const result = await apiRequest<{ delivered?: boolean; configured?: boolean; reason?: string; error?: string }>('/api/notifications/send-email', {
-            method: 'POST',
-            body: JSON.stringify({
-              to: cleanEmail,
-              subject: `Invitation to Join ACE HRMS (${deptName})`,
-              title: `Welcome to ACE Web Experts, ${fullName.trim()}`,
-              message: `You have been invited to ACE HRMS as ${designation.trim()} in ${deptName}.\nSign up or sign in using ${cleanEmail} to activate your workspace automatically.`,
-              actionLabel: 'Activate Account',
-            }),
-          });
-          inviteDelivered = Boolean(result.delivered);
-          if (!inviteDelivered) inviteFailure = result.reason || 'Email provider is not configured or delivery was not confirmed.';
-        } catch (inviteErr) {
-          inviteFailure = inviteErr instanceof Error ? inviteErr.message : String(inviteErr);
+          const smtpReady = await getEmailProviderStatus();
+          if (smtpReady) {
+            await apiRequest('/api/notifications/send-email', {
+              method: 'POST',
+              body: JSON.stringify({
+                to: cleanEmail,
+                subject: `Invitation to Join ACE HRMS (${deptName})`,
+                title: `Welcome to ACE Web Experts, ${fullName.trim()}`,
+                message: `You have been invited to ACE HRMS as ${designation.trim()} in ${deptName}.\nSign up or sign in using ${cleanEmail} to activate your workspace automatically.`,
+                actionLabel: 'Activate Account',
+              }),
+            });
+          }
+        } catch {
+          // Non-fatal if SMTP delivery fails
         }
 
         setShowModal(false);
-        if (inviteDelivered) {
-          window.alert(`Employee ${fullName.trim()} was created successfully and invitation email was sent to ${cleanEmail}.`);
-        } else {
-          window.alert(`Employee ${fullName.trim()} was saved successfully, but invitation email FAILED for ${cleanEmail}. Reason: ${inviteFailure}. Please verify your Resend sender domain and try sending the invitation again.`);
-        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'employees');
