@@ -18,7 +18,7 @@ import { AceBrandMark } from '../common/AceBrandMark';
 import { useThemeMode } from '../../utils/themeUtils';
 import officeImg from '../../assets/images/ace_office_architecture_1794659775235.jpg';
 
-type AuthView = 'login' | 'signup' | 'forgot';
+type AuthView = 'login' | 'forgot';
 
 export const AuthPortal: React.FC = () => {
   const {
@@ -33,8 +33,6 @@ export const AuthPortal: React.FC = () => {
     clearAuthAction,
     clearMfaChallenge,
     loginWithEmail,
-    signupWithEmail,
-    loginWithGoogle,
     resolveMfaChallenge,
     sendResetEmail,
     completePasswordReset,
@@ -80,9 +78,6 @@ export const AuthPortal: React.FC = () => {
     }
     if (msg.includes('auth/weak-password')) {
       return 'Password must be at least 6 characters.';
-    }
-    if (msg.includes('auth/popup-closed-by-user')) {
-      return 'Google sign-in window was closed before completion.';
     }
     return msg.replace('Firebase: ', '');
   };
