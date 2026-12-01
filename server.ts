@@ -128,7 +128,10 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
 }
 
 function isSmtpConfigured(): boolean {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  return Boolean(
+    process.env.RESEND_API_KEY?.trim() ||
+    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+  );
 }
 
 function isPermissionDeniedError(error: unknown): boolean {
@@ -170,6 +173,32 @@ async function sendSystemEmailIfConfigured(params: {
   const cleanTo = params.to.trim();
   if (!cleanTo || !cleanTo.includes('@')) {
     return { delivered: false, configured: true, reason: 'Recipient email address missing.' };
+  }
+  // Prefer Resend's HTTPS API on Render to avoid outbound SMTP port timeouts.
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    try {
+      const from = process.env.RESEND_FROM?.trim() || process.env.SMTP_FROM?.trim() || process.env.SMTP_USER?.trim();
+      if (!from) return { delivered: false, configured: true, reason: 'RESEND_FROM is required (use a verified sender address).' };
+      const appUrl = params.appUrl || resolveCurrentAppUrl();
+      const htmlMessage = params.message.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\n/g, '<br/>');
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from,
+          to: [cleanTo],
+          subject: `[ACE HRMS] ${params.subject}`,
+          text: `${params.title}\\n\\n${params.message}\\n\\nOpen ACE HRMS: ${appUrl}`,
+          html: `<div style="font-family:Arial,sans-serif"><h2>${params.title.replace(/</g, '&lt;')}</h2><p>${htmlMessage}</p><p><a href="${appUrl}">Open ACE HRMS</a></p></div>`,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) return { delivered: false, configured: true, reason: payload?.message || `Resend API returned HTTP ${response.status}` };
+      return { delivered: true, configured: true, messageId: payload?.id };
+    } catch (err) {
+      return { delivered: false, configured: true, reason: err instanceof Error ? err.message : 'Resend API request failed' };
+    }
   }
   try {
     const port = Number(process.env.SMTP_PORT || 587);
