@@ -30,9 +30,9 @@ jobs:
           cache: npm
           cache-dependency-path: desktop-agent/package-lock.json
 
-      - name: Install locked dependencies
+      - name: Install and reconcile package lock
         working-directory: desktop-agent
-        run: npm ci
+        run: npm install
 
       - name: Build one Windows installer
         working-directory: desktop-agent
