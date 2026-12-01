@@ -80,6 +80,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   const [inviteRole, setInviteRole] = useState<Exclude<UserRole, 'super_admin'>>('employee');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [hrDocumentFiles, setHrDocumentFiles] = useState<File[]>([]);
 
   // Salary fields
   const [basicSalary, setBasicSalary] = useState(4000);
@@ -233,17 +234,20 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
     const deptName = deptObj?.name || 'General';
     const birthMonthDay = birthDate && birthDate.length === 10 ? birthDate.slice(5) : '';
 
+
     const cleanTeamName = teamName.trim();
     const resolvedTeamId = cleanTeamName
       ? (teamId.trim() || `team_${cleanTeamName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`.slice(0, 64))
       : '';
 
     try {
+      const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`employee-documents/${employeeCode}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
       if (editingEmp) {
         const batch = writeBatch(db);
         batch.update(doc(db, 'employees', editingEmp.id), {
           fullName: fullName.trim(),
           avatarUrl,
+          hrDocuments: [...(((editingEmp as any).hrDocuments || []) as Array<{fileName:string;fileSize:number;fileUrl:string;uploadedByUid:string;uploadedAt:string}>), ...uploadedHrDocuments],
           email: email.trim().toLowerCase(),
           phone: phone.trim(),
           address: address.trim(),
@@ -345,6 +349,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
           employeeCode: employeeCode.trim(),
           fullName: fullName.trim(),
           avatarUrl,
+          hrDocuments: uploadedHrDocuments,
           email: cleanEmail,
           phone: phone.trim(),
           address: address.trim(),
@@ -1103,6 +1108,13 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
                     className="w-full px-3 py-2 bg-[#0B0D12] border border-[#292D36] rounded-xl text-[#FFFFFF] focus:outline-none focus:border-[#FF4634]"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-[#292D36] bg-[#1B1F28] p-4">
+                <h3 className="font-semibold text-white mb-2">HR Documents</h3>
+                <p className="text-[11px] text-[#A1A9AA] mb-3">Upload identity, address, education, bank, or other joining documents. They will be stored with the employee record.</p>
+                <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={(e) => setHrDocumentFiles(Array.from(e.target.files || []))} className="w-full text-xs text-[#A1A9B8]" />
+                {hrDocumentFiles.length > 0 && <ul className="mt-2 space-y-1 text-[11px] text-[#A1A9B8]">{hrDocumentFiles.map((f, i) => <li key={i}>📎 {f.name} ({Math.round(f.size/1024)} KB)</li>)}</ul>}
               </div>
 
               {/* Salary Structure */}
