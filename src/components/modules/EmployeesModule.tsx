@@ -234,13 +234,14 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
     const deptName = deptObj?.name || 'General';
     const birthMonthDay = birthDate && birthDate.length === 10 ? birthDate.slice(5) : '';
 
-    const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`employee-documents/${employeeCode}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
+
     const cleanTeamName = teamName.trim();
     const resolvedTeamId = cleanTeamName
       ? (teamId.trim() || `team_${cleanTeamName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`.slice(0, 64))
       : '';
 
     try {
+      const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`employee-documents/${employeeCode}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
       if (editingEmp) {
         const batch = writeBatch(db);
         batch.update(doc(db, 'employees', editingEmp.id), {
