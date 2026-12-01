@@ -460,26 +460,32 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
           summary: `Created employee ${fullName.trim()} (${employeeCode.trim()}) with ${inviteRole} invitation`,
         });
 
-        // Attempt real email invitation notification only if SMTP provider is configured
+        // Attempt invitation email and show the delivery outcome rather than silently swallowing failures.
+        let inviteDelivered = false;
+        let inviteFailure = '';
         try {
-          const smtpReady = await getEmailProviderStatus();
-          if (smtpReady) {
-            await apiRequest('/api/notifications/send-email', {
-              method: 'POST',
-              body: JSON.stringify({
-                to: cleanEmail,
-                subject: `Invitation to Join ACE HRMS (${deptName})`,
-                title: `Welcome to ACE Web Experts, ${fullName.trim()}`,
-                message: `You have been invited to ACE HRMS as ${designation.trim()} in ${deptName}.\nSign up or sign in using ${cleanEmail} to activate your workspace automatically.`,
-                actionLabel: 'Activate Account',
-              }),
-            });
-          }
-        } catch {
-          // Non-fatal if SMTP delivery fails
+          const result = await apiRequest<{ delivered?: boolean; configured?: boolean; reason?: string; error?: string }>('/api/notifications/send-email', {
+            method: 'POST',
+            body: JSON.stringify({
+              to: cleanEmail,
+              subject: `Invitation to Join ACE HRMS (${deptName})`,
+              title: `Welcome to ACE Web Experts, ${fullName.trim()}`,
+              message: `You have been invited to ACE HRMS as ${designation.trim()} in ${deptName}.\nSign up or sign in using ${cleanEmail} to activate your workspace automatically.`,
+              actionLabel: 'Activate Account',
+            }),
+          });
+          inviteDelivered = Boolean(result.delivered);
+          if (!inviteDelivered) inviteFailure = result.reason || 'Email delivery was not confirmed.';
+        } catch (inviteErr) {
+          inviteFailure = inviteErr instanceof Error ? inviteErr.message : String(inviteErr);
         }
 
         setShowModal(false);
+        if (inviteDelivered) {
+          window.alert(`Employee ${fullName.trim()} created. Invitation sent to ${cleanEmail}.`);
+        } else {
+          window.alert(`Employee ${fullName.trim()} saved, but invitation FAILED to ${cleanEmail}. Reason: ${inviteFailure}. Verify the Resend sender domain and retry.`);
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'employees');
