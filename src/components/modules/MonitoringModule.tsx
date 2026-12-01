@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ResponsiveContainer,
@@ -9,7 +9,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import { Camera, ShieldCheck, Clock3, Activity, Eye, Download, FileSpreadsheet, X, MonitorCheck } from 'lucide-react';
+import { Camera, ShieldCheck, Clock3, Activity, Eye, Download, FileSpreadsheet, X, MonitorCheck, Video, StopCircle } from 'lucide-react';
 import { db } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiRequest } from '../../services/hrmsApi';
@@ -57,6 +57,11 @@ export const MonitoringModule: React.FC = () => {
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
   const [livePreview, setLivePreview] = useState<{ uid: string; employeeName: string; image: string; capturedAt: string; error: string } | null>(null);
   const [startingLiveView, setStartingLiveView] = useState<string | null>(null);
+  const recordingCanvasRef = useRef<HTMLCanvasElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canView) {
@@ -107,6 +112,46 @@ export const MonitoringModule: React.FC = () => {
     };
   }, [canView, isDeptScoped, deptId]);
 
+
+  useEffect(() => {
+    if (!livePreview?.image || !recordingCanvasRef.current || !isRecording) return;
+    const canvas = recordingCanvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const frame = new Image();
+    frame.onload = () => {
+      canvas.width = frame.naturalWidth || frame.width;
+      canvas.height = frame.naturalHeight || frame.height;
+      ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+    };
+    frame.src = livePreview.image;
+  }, [livePreview?.image, isRecording]);
+
+  const startRecording = () => {
+    const canvas = recordingCanvasRef.current;
+    if (!canvas || !('MediaRecorder' in window)) {
+      setError('Screen recording is not supported in this browser.');
+      return;
+    }
+    setRecordingUrl((url) => { if (url) URL.revokeObjectURL(url); return null; });
+    recordingChunksRef.current = [];
+    const stream = canvas.captureStream(1);
+    const recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
+    recorder.ondataavailable = (event) => { if (event.data.size) recordingChunksRef.current.push(event.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(recordingChunksRef.current, { type: 'video/webm' });
+      setRecordingUrl(URL.createObjectURL(blob));
+      stream.getTracks().forEach((track) => track.stop());
+      setIsRecording(false);
+    };
+    recorder.start(1000);
+    recorderRef.current = recorder;
+    setIsRecording(true);
+  };
+
+  const stopRecording = () => {
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
+  };
 
   useEffect(() => {
     if (!livePreview?.uid) return;
@@ -579,6 +624,11 @@ export const MonitoringModule: React.FC = () => {
                 <p className="text-xs text-[#A1A1AA]">On-demand screen preview · refreshes approximately every 2–3 seconds · working hours only</p>
               </div>
               <button type="button" onClick={() => void stopLiveView()} className="rounded-lg bg-[#292D36] px-3 py-2 text-xs text-white">Stop viewing</button>
+            </div>
+            <canvas ref={recordingCanvasRef} className="hidden" />
+            <div className="flex flex-wrap gap-2 justify-end">
+              {!isRecording ? <button type="button" onClick={startRecording} disabled={!livePreview.image} className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Video className="w-4 h-4" /> Start Recording</button> : <button type="button" onClick={stopRecording} className="inline-flex items-center gap-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white animate-pulse"><StopCircle className="w-4 h-4" /> Stop Recording</button>}
+              {recordingUrl && <a href={recordingUrl} download={`ACE-screen-recording-${livePreview.uid}-${Date.now()}.webm`} className="inline-flex items-center gap-2 rounded-lg border border-[#343A46] px-3 py-2 text-xs text-white"><Download className="w-4 h-4" /> Download Recording</a>}
             </div>
             <div className="min-h-[240px] max-h-[72vh] rounded-xl border border-[#343A46] bg-black flex items-center justify-center overflow-hidden">
               {livePreview.image ? <img src={livePreview.image} alt={'Live screen preview for ' + livePreview.employeeName} className="max-h-[70vh] max-w-full object-contain" /> : <p className="p-8 text-sm text-[#A1A1AA]">{livePreview.error || 'Waiting for first frame…'}</p>}
