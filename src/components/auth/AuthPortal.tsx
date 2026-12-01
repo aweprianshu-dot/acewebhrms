@@ -3,7 +3,6 @@ import {
   ShieldCheck,
   Mail,
   Lock,
-  User,
   ArrowRight,
   CheckCircle2,
   AlertCircle,
@@ -121,25 +120,6 @@ export const AuthPortal: React.FC = () => {
     }
   };
 
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    if (fullName.trim().length < 2) {
-      setError('Please enter your full name.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await signupWithEmail(fullName, email, password);
-      setNotice('Verification link sent to your email. Please verify your address to activate your workspace.');
-    } catch (err) {
-      setError(formatAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleForgot = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -150,24 +130,6 @@ export const AuthPortal: React.FC = () => {
       setNotice('Password reset instructions have been sent to your email address.');
     } catch (err) {
       setError(formatAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleGoogle = async () => {
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      await loginWithGoogle();
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/multi-factor-auth-required') {
-        setNotice('Enter the 6-digit code from your authenticator app.');
-      } else {
-        setError(formatAuthError(err));
-      }
     } finally {
       setBusy(false);
     }
