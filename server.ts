@@ -1708,6 +1708,41 @@ async function startServer() {
     }
   });
 
+  // Scheduled payroll/attendance review digest. Read-only: does not issue payslips or transfer money.
+  app.post('/api/jobs/monthly-payroll-digest', async (req: Request, res: Response) => {
+    const secret = process.env.PAYROLL_DIGEST_JOB_SECRET?.trim();
+    if (!secret || String(req.headers['x-job-secret'] || '') !== secret) { res.status(401).json({ error: 'Unauthorized job.' }); return; }
+    try {
+      const now = new Date();
+      const month = /^\\d{4}-\\d{2}$/.test(String(req.body?.month||'')) ? String(req.body.month) : new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);
+      const [empsSnap,salSnap,attSnap,leaveSnap,rolesSnap] = await Promise.all(['employees','salaries','attendance','leaveRequests','roles'].map(n=>adminDb.collection(n).get()));
+      const active=empsSnap.docs.map(d=>({id:d.id,...d.data()})).filter((e:any)=>['active','onboarding'].includes(e.status));
+      const salMap=new Map(salSnap.docs.map(d=>[d.id,d.data()]));
+      const att=attSnap.docs.map(d=>d.data()).filter(a=>String(a.date||'').startsWith(month));
+      const leaves=leaveSnap.docs.map(d=>d.data()).filter(l=>l.status==='approved'&&String(l.startDate||'').startsWith(month));
+      const recipients=rolesSnap.docs.map(d=>({uid:d.id,...d.data()})).filter((r:any)=>r.status==='active'&&['super_admin','hr_manager'].includes(String(r.role))&&r.email);
+      const rows=active.map((e:any)=>{
+        const records=att.filter((a:any)=>a.employeeId===e.id||(e.uid&&a.uid===e.uid));
+        const approved=leaves.filter((l:any)=>l.employeeId===e.id||(e.uid&&l.uid===e.uid));
+        const s:any=salMap.get(e.id)||{};
+        return {name:e.fullName,code:e.employeeCode,dept:e.departmentName,currency:s.currency||'INR',fixedGross:Number(s.basicSalary||0)+Number(s.hraAllowance||0)+Number(s.transportAllowance||0)+Number(s.specialAllowance||0)+Number(s.bonus||0)+Number(s.incentives||0),
+          present:records.filter((a:any)=>a.status==='present').length,late:records.filter((a:any)=>a.status==='late'||a.isLate).length,absent:records.filter((a:any)=>a.status==='absent').length,half:records.filter((a:any)=>a.status==='half_day').length,early:records.filter((a:any)=>a.status==='early_departure'||a.isEarlyDeparture).length,leaveDays:approved.reduce((n:number,l:any)=>n+Number(l.daysCount||0),0),ot:records.reduce((n:number,a:any)=>n+Number(a.overtimeMinutes||0)/60,0),latePenalty:records.reduce((n:number,a:any)=>n+Number(a.latePenaltyDays||0),0)};
+      });
+      const totals=rows.reduce((t:any,e:any)=>({headcount:t.headcount+1,gross:t.gross+e.fixedGross,absent:t.absent+e.absent,late:t.late+e.late,leave:t.leave+e.leaveDays,ot:t.ot+e.ot}),{headcount:0,gross:0,absent:0,late:0,leave:0,ot:0});
+      const id='monthly_payroll_digest_'+month, ref=adminDb.collection('jobRuns').doc(id), old=await ref.get();
+      if(old.exists&&old.data()?.status==='sent'){res.json({alreadySent:true,month});return;}
+      const lines=rows.map(e=>`• ${e.name} (${e.code}) | ${e.dept} | Present ${e.present} | Late ${e.late} | Absent ${e.absent} | Half-day ${e.half} | Leave ${e.leaveDays}d | Early ${e.early} | OT ${e.ot.toFixed(1)}h | Late penalty ${e.latePenalty}d | Fixed gross ${e.currency} ${e.fixedGross.toFixed(2)}`).join('\\n');
+      const msg=`ACE HRMS MONTHLY PAYROLL & ATTENDANCE REVIEW — ${month}\\nActive headcount: ${totals.headcount}\\nFixed gross estimate: ${totals.gross.toFixed(2)} (excludes attendance deductions/OT)\\nAbsent records: ${totals.absent} | Late: ${totals.late} | Approved leave: ${totals.leave} days | OT: ${totals.ot.toFixed(1)}h\\n\\nEMPLOYEE DETAIL\\n${lines}\\n\\nReview missing attendance, approved leave, late penalties, overtime, salary changes and bank details before payroll approval. This is a digest only; no payroll is automatically issued or paid.`;
+      await ref.set({month,status:'sending',headcount:totals.headcount,createdAt:FieldValue.serverTimestamp()});
+      const mail=await Promise.all(recipients.map((r:any)=>sendSystemEmailIfConfigured({to:String(r.email),subject:`Payroll & Attendance Review ${month}`,title:`Monthly payroll review — ${month}`,message:msg})));
+      const phones=(process.env.PAYROLL_DIGEST_WHATSAPP_RECIPIENTS||'').split(',').map(x=>x.trim()).filter(Boolean), token=process.env.WHATSAPP_TOKEN?.trim()||'', phoneId=process.env.WHATSAPP_PHONE_NUMBER_ID?.trim()||'';
+      const wa=await Promise.all(phones.map(async to=>{if(!token||!phoneId)return {sent:false,configured:false};try{const resp=await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(phoneId)}/messages`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({messaging_product:'whatsapp',to:to.replace(/[^0-9]/g,''),type:'text',text:{body:'[ACE HRMS] '+(msg.length>1400?msg.slice(0,1350)+'… Full details by email.':msg)}})});return {sent:resp.ok,status:resp.status};}catch{return {sent:false};}}));
+      const mailSent=mail.filter(x=>x.delivered).length,waSent=wa.filter(x=>x.sent).length;
+      await ref.set({status:'sent',summary:totals,mailSent,whatsappSent:waSent,emailConfigured:mail.some(x=>x.configured),whatsappConfigured:Boolean(token&&phoneId),sentAt:FieldValue.serverTimestamp()},{merge:true});
+      res.json({success:true,month,summary:totals,recipients:recipients.length,mailSent,whatsappSent:waSent,whatsappConfigured:Boolean(token&&phoneId)});
+    }catch(err){console.error('Payroll digest job failed',err);res.status(500).json({error:err instanceof Error?err.message:'Digest job failed'});}
+  });
+
   // Authoritative payroll calculation endpoint
   app.post('/api/payroll/calculate', requireAuth, async (req: AuthenticatedRequest, res) => {
     if (!req.user?.emailVerified) {
