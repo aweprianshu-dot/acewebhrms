@@ -1,0 +1,29 @@
+name: Monthly Payroll & Attendance Digest
+on:
+  schedule:
+    - cron: '30 3 7 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Report month (YYYY-MM); leave blank for previous month'
+        required: false
+jobs:
+  send-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send monthly digest
+        env:
+          BASE_URL: ${{ secrets.RENDER_APP_URL }}
+          JOB_SECRET: ${{ secrets.PAYROLL_DIGEST_JOB_SECRET }}
+          REPORT_MONTH: ${{ github.event.inputs.month }}
+        run: |
+          if [ -z "$BASE_URL" ] || [ -z "$JOB_SECRET" ]; then
+            echo "Set repository secrets RENDER_APP_URL and PAYROLL_DIGEST_JOB_SECRET."
+            exit 1
+          fi
+          URL="${BASE_URL%/}/api/jobs/monthly-payroll-digest"
+          if [ -n "$REPORT_MONTH" ]; then
+            curl --fail-with-body --silent --show-error -X POST "$URL" -H "Content-Type: application/json" -H "X-Job-Secret: $JOB_SECRET" -d "{\"month\":\"$REPORT_MONTH\"}"
+          else
+            curl --fail-with-body --silent --show-error -X POST "$URL" -H "Content-Type: application/json" -H "X-Job-Secret: $JOB_SECRET" -d '{}'
+          fi
