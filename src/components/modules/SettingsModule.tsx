@@ -139,12 +139,12 @@ export const SettingsModule: React.FC = () => {
   const [workflowRules, setWorkflowRules] = useState<ApprovalWorkflowRule[]>(
     approvalWorkflows?.rules?.length ? approvalWorkflows.rules : DEFAULT_WORKFLOW_RULES
   );
-  const [slackEnabled, setSlackEnabled] = useState(Boolean(integrationSettings?.slackEnabled));
+  const [slackEnabled, setSlackEnabled] = useState(integrationSettings?.slackEnabled ?? true);
   const [slackChannelName, setSlackChannelName] = useState(integrationSettings?.slackChannelName || '#hr-alerts');
-  const [whatsappEnabled, setWhatsappEnabled] = useState(Boolean(integrationSettings?.whatsappEnabled));
+  const [whatsappEnabled, setWhatsappEnabled] = useState(integrationSettings?.whatsappEnabled ?? true);
   const [whatsappSenderLabel, setWhatsappSenderLabel] = useState(integrationSettings?.whatsappSenderLabel || 'ACE HRMS');
   const [emailEnabled, setEmailEnabled] = useState(integrationSettings?.emailEnabled ?? true);
-  const [smsWebhookEnabled, setSmsWebhookEnabled] = useState(Boolean(integrationSettings?.smsWebhookEnabled));
+  const [smsWebhookEnabled, setSmsWebhookEnabled] = useState(integrationSettings?.smsWebhookEnabled ?? true);
   const [integrationStatus, setIntegrationStatus] = useState<{
     smtpConfigured: boolean;
     slackConfigured: boolean;
