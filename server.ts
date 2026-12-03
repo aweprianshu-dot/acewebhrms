@@ -43,7 +43,7 @@ import {
   parseServiceAccountFromEnv,
   type ParsedServiceAccountResult,
 } from './src/server/firebaseAdminConfig.ts';
-import { calculateLateMinutesForShift, calculateOvertimeMinutes, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
+import { calculateLateMinutesForShift, calculateOvertimeMinutes, getScheduleMetrics, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
 import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -757,6 +757,7 @@ async function startServer() {
       const isNightShift = startMinutes >= 18 * 60 || startMinutes < 6 * 60 || endMinutes <= startMinutes;
       const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const graceMinutes = Number(employee.policy.graceMinutes ?? 15);
+      const scheduledShiftMinutes = getScheduleMetrics(employee.policy).netWorkingTargetMinutes;
       const localTime = timeInTimezone(now, employee.timezone);
       const currentMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
       const lateMinutes = calculateLateMinutesForShift(currentMinutes, startMinutes, endMinutes, graceMinutes);
@@ -793,7 +794,7 @@ async function startServer() {
           lunchStartTime: '', lunchEndTime: '', actualLunchMinutes: 0, breakMinutes: 0, workingMinutes: 0,
           lateMinutes, latePenaltyDays, earlyDepartureMinutes: 0, officeTimezone: employee.timezone,
           status: attendanceStatus, isLate: lateMinutes > 0, isEarlyDeparture: false,
-          notes: attendanceNotes, isNightShift, expectedShiftEndAt, scheduledShiftMinutes: 480,
+          notes: attendanceNotes, isNightShift, expectedShiftEndAt, scheduledShiftMinutes,
           createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
         });
       });
@@ -859,12 +860,10 @@ async function startServer() {
         const workingMinutes = Math.max(0, elapsedMinutes - breakMinutes);
         const localTime = timeInTimezone(now, employee.timezone);
         const outMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
-        const scheduledShiftMinutes = Math.max(0, Number(record.scheduledShiftMinutes || 480));
-        const earlyDepartureMinutes = record.isNightShift
-          ? Math.max(0, scheduledShiftMinutes - workingMinutes)
-          : Math.max(0, endMinutes - outMinutes);
+        const scheduledShiftMinutes = Math.max(0, Number(record.scheduledShiftMinutes || getScheduleMetrics(employee.policy).netWorkingTargetMinutes));
+        const earlyDepartureMinutes = Math.max(0, scheduledShiftMinutes - workingMinutes);
         const isEarlyDeparture = earlyDepartureMinutes > 0;
-        const overtimeMinutes = record.isNightShift ? calculateOvertimeMinutes(workingMinutes, 480) : 0;
+        const overtimeMinutes = calculateOvertimeMinutes(workingMinutes, scheduledShiftMinutes);
         const status = confirmHalfDay ? 'half_day' : resolveCheckoutStatus({
           currentStatus: String(record.status || 'present'),
           workingMinutes,
