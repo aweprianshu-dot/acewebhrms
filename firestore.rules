@@ -1384,6 +1384,7 @@ service cloud.firestore {
       allow update: if isVerified() && incoming().id == resource.data.id && incoming().uid == resource.data.uid
         && incoming().updatedAt == request.time && (
           ((isSuperAdmin() || isHR() || (isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId()))
+            && resource.data.uid != request.auth.uid
             && incoming().diff(resource.data).affectedKeys().hasOnly(['reviewStatus', 'reviewerComment', 'updatedAt'])
             && incoming().reviewStatus in ['approved', 'rejected', 'changes_requested']) ||
           (resource.data.uid == request.auth.uid && resource.data.reviewStatus in ['rejected', 'changes_requested']
