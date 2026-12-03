@@ -22,7 +22,7 @@ import {
   type BackupDocumentEntry,
   type StorageManifestItem,
 } from './src/utils/backupUtils.ts';
-import type { BackupConfigSettings, BackupFrequency } from './src/types/hrms.ts';
+import type { BackupConfigSettings, BackupFrequency, WorkPolicySettings } from './src/types/hrms.ts';
 import {
   HttpLeaveError,
   adjustLeaveBalance,
@@ -757,7 +757,7 @@ async function startServer() {
       const isNightShift = startMinutes >= 18 * 60 || startMinutes < 6 * 60 || endMinutes <= startMinutes;
       const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const graceMinutes = Number(employee.policy.graceMinutes ?? 15);
-      const scheduledShiftMinutes = getScheduleMetrics(employee.policy).netWorkingTargetMinutes;
+      const scheduledShiftMinutes = getScheduleMetrics(employee.policy as WorkPolicySettings).netWorkingTargetMinutes;
       const localTime = timeInTimezone(now, employee.timezone);
       const currentMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
       const lateMinutes = calculateLateMinutesForShift(currentMinutes, startMinutes, endMinutes, graceMinutes);
