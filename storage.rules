@@ -9,44 +9,65 @@ service firebase.storage {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    // Personal employee documents, leave attachments, and expense receipts (owner upload under own uid folder)
+    function isImageUpload(maxBytes) {
+      return request.resource.size <= maxBytes
+        && request.resource.contentType is string
+        && request.resource.contentType.matches('^(image/jpeg|image/png|image/webp)$');
+    }
+
+    function isDocumentUpload(maxBytes) {
+      return request.resource.size <= maxBytes
+        && request.resource.contentType is string
+        && request.resource.contentType.matches('^(application/pdf|image/jpeg|image/png|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document)$');
+    }
+
+    // Private employee files are stored under the authenticated uploader's UID.
+    // App-level role checks decide which HR screens can initiate these uploads.
     match /documents/{uid}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isOwner(uid) && request.resource.size < 15 * 1024 * 1024;
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isDocumentUpload(15 * 1024 * 1024);
+      allow delete: if false;
     }
 
     match /leave_attachments/{uid}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isOwner(uid) && request.resource.size < 15 * 1024 * 1024;
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isDocumentUpload(15 * 1024 * 1024);
+      allow delete: if false;
     }
 
     match /expenseReceipts/{uid}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isOwner(uid) && request.resource.size < 15 * 1024 * 1024;
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isDocumentUpload(15 * 1024 * 1024);
+      allow delete: if false;
     }
 
-    // Employee profile avatars, candidate resumes, and offer letters
+    // Resume files use the HR uploader's UID folder, preventing cross-user path writes.
+    match /resumes/{uid}/{fileName} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isDocumentUpload(15 * 1024 * 1024);
+      allow delete: if false;
+    }
+
     match /avatars/{fileName} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn() && request.resource.size < 5 * 1024 * 1024;
+      allow create, update: if isSignedIn() && isImageUpload(5 * 1024 * 1024);
+      allow delete: if false;
     }
 
+    // Legacy unscoped paths are intentionally closed; new uploads must use UID-scoped paths.
     match /resumes/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && request.resource.size < 15 * 1024 * 1024;
+      allow read, write: if false;
     }
 
     match /offer_letters/{employeeId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && request.resource.size < 15 * 1024 * 1024;
+      allow read, write: if false;
     }
 
     match /offerLetters/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && request.resource.size < 15 * 1024 * 1024;
+      allow read, write: if false;
     }
 
-    // Monitoring screenshots and workspace backup archives are server/Admin SDK controlled only
+    // Monitoring screenshots and workspace backup archives are server/Admin SDK controlled only.
     match /monitoring/{uid}/{allPaths=**} {
       allow read, write: if false;
     }
