@@ -213,6 +213,10 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   };
 
   const handleAvatarUpload = async (file: File) => {
+    if (!firebaseUser) {
+      setStatusMsg('Please sign in before uploading an avatar.');
+      return;
+    }
     setAvatarUploading(true);
     try {
       const url = await uploadToStorage(`avatars/${firebaseUser.uid}`, file);
