@@ -46,16 +46,10 @@ async function isFirestoreEmulatorRunning(host: string, port: number): Promise<b
     socket.once('timeout', () => done(false));
     socket.once('error', () => done(false));
   });
-  if (!hasSocket) return false;
-  try {
-    const res = await fetch(`http://${host}:${port}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
-      signal: AbortSignal.timeout(800),
-    });
-    const text = await res.text();
-    return res.status === 200 || text.includes('documents') || res.headers.get('content-type')?.includes('application/json') === true;
-  } catch {
-    return false;
-  }
+  // The emulator's REST API does not expose the /emulator/v1/... path used by
+  // the previous probe. A listening socket is the reliable readiness signal;
+  // initializeTestEnvironment below performs the actual protocol/rules handshake.
+  return hasSocket;
 }
 
 function makeAuthCtx(env: RulesTestEnvironment, uid: string, email: string) {
