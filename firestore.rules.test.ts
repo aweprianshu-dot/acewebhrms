@@ -152,4 +152,8 @@ assert.ok(
   'Tasks rules must allow project, timer, comments, and attachments fields',
 );
 
+const monitoringRules = rulesContent.slice(rulesContent.indexOf('match /monitoringAgentStatus/'), rulesContent.indexOf('match /shiftTemplates/'));
+assert.ok(monitoringRules.includes('(isTeamLead() && (resource.data.teamLeadUid == request.auth.uid || resource.data.reportingManagerUid == request.auth.uid))'), 'Team Lead monitoring access must be limited to their assigned team');
+assert.ok(!monitoringRules.includes('(isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId())'), 'Team Leads must not inherit department-wide monitoring access');
+
 console.log(`Security verification passed: ${collectionPaths.length} collections audited against hardened leave, announcement, task & access invariants.`);
