@@ -859,8 +859,10 @@ async function startServer() {
         const workingMinutes = Math.max(0, elapsedMinutes - breakMinutes);
         const localTime = timeInTimezone(now, employee.timezone);
         const outMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
-        const expectedEndMs = record.isNightShift && record.expectedShiftEndAt ? new Date(String(record.expectedShiftEndAt)).getTime() : 0;
-        const earlyDepartureMinutes = expectedEndMs ? Math.max(0, Math.ceil((expectedEndMs - now.getTime()) / 60000)) : Math.max(0, endMinutes - outMinutes);
+        const scheduledShiftMinutes = Math.max(0, Number(record.scheduledShiftMinutes || 480));
+        const earlyDepartureMinutes = record.isNightShift
+          ? Math.max(0, scheduledShiftMinutes - workingMinutes)
+          : Math.max(0, endMinutes - outMinutes);
         const isEarlyDeparture = earlyDepartureMinutes > 0;
         const overtimeMinutes = record.isNightShift ? calculateOvertimeMinutes(workingMinutes, 480) : 0;
         const status = confirmHalfDay ? 'half_day' : resolveCheckoutStatus({
