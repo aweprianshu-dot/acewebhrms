@@ -273,6 +273,21 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    await setDoc(doc(db, 'monitoringSnapshots', 'shot_team_a'), {
+      id: 'shot_team_a', uid: 'emp_a1', departmentId: 'dept_eng',
+      teamLeadUid: 'tl_a', reportingManagerUid: 'tl_a',
+    });
+    await setDoc(doc(db, 'monitoringSnapshots', 'shot_team_b'), {
+      id: 'shot_team_b', uid: 'emp_b1', departmentId: 'dept_eng',
+      teamLeadUid: 'tl_b', reportingManagerUid: 'tl_b',
+    });
+    await setDoc(doc(db, 'monitoringAgentStatus', 'emp_a1'), {
+      uid: 'emp_a1', departmentId: 'dept_eng', teamLeadUid: 'tl_a', reportingManagerUid: 'tl_a',
+    });
+    await setDoc(doc(db, 'monitoringAgentStatus', 'emp_b1'), {
+      uid: 'emp_b1', departmentId: 'dept_eng', teamLeadUid: 'tl_b', reportingManagerUid: 'tl_b',
+    });
   });
 
   await t.test('Case 1 & 2: Employee cannot create own leaveBalances doc or arbitrary paidTotal: 999', async () => {
@@ -333,6 +348,18 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
     await assertSucceeds(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_a1')));
     await assertSucceeds(getDoc(doc(tlADb, 'leaveBalances', 'emp_a1')));
     await assertFails(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_b1')));
+  });
+
+  await t.test('Team Lead monitoring access is limited to assigned team', async () => {
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
+    await assertSucceeds(getDoc(doc(tlADb, 'monitoringSnapshots', 'shot_team_a')));
+    await assertFails(getDoc(doc(tlADb, 'monitoringSnapshots', 'shot_team_b')));
+    await assertSucceeds(getDoc(doc(tlADb, 'monitoringAgentStatus', 'emp_a1')));
+    await assertFails(getDoc(doc(tlADb, 'monitoringAgentStatus', 'emp_b1')));
+    const teamRows = await assertSucceeds(
+      getDocs(query(collection(tlADb, 'monitoringSnapshots'), where('teamLeadUid', '==', 'tl_a'))),
+    );
+    assert.deepEqual(teamRows.docs.map((row) => row.id), ['shot_team_a']);
   });
 
   await t.test('Case 8: Department Manager reads own dept leave but denied unrelated dept leave', async () => {
