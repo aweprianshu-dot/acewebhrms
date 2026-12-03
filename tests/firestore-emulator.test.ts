@@ -20,6 +20,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { ref, uploadBytes, getBytes } from 'firebase/storage';
 
 const PROJECT_ID = 'gen-lang-client-0209720424';
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
@@ -81,6 +82,11 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
         host,
         port,
         rules: fs.readFileSync(RULES_PATH, 'utf8'),
+      },
+      storage: {
+        host: process.env.FIREBASE_STORAGE_EMULATOR_HOST?.split(':')[0] || '127.0.0.1',
+        port: Number(process.env.FIREBASE_STORAGE_EMULATOR_HOST?.split(':')[1]) || 9199,
+        rules: fs.readFileSync(path.resolve(process.cwd(), 'storage.rules'), 'utf8'),
       },
     });
   } catch (err) {
@@ -360,6 +366,25 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
       getDocs(query(collection(tlADb, 'monitoringSnapshots'), where('teamLeadUid', '==', 'tl_a'))),
     );
     assert.deepEqual(teamRows.docs.map((row) => row.id), ['shot_team_a']);
+  });
+
+  await t.test('Storage Emulator: employee files are UID-scoped and sensitive legacy paths are closed', async () => {
+    const empAStorage = makeAuthCtx(testEnv, 'emp_a1', 'empa1@ace.com').storage();
+    const empBStorage = makeAuthCtx(testEnv, 'emp_b1', 'empb1@ace.com').storage();
+    const hrStorage = makeAuthCtx(testEnv, 'hr1', 'hr@ace.com').storage();
+    const pdf = new Blob(['ACE HRMS test file'], { type: 'application/pdf' });
+
+    await assertSucceeds(uploadBytes(ref(empAStorage, 'leave_attachments/emp_a1/leave.pdf'), pdf));
+    await assertFails(uploadBytes(ref(empAStorage, 'leave_attachments/emp_b1/leave.pdf'), pdf));
+    await assertSucceeds(uploadBytes(ref(hrStorage, 'documents/hr1/employee.pdf'), pdf));
+    await assertFails(uploadBytes(ref(empAStorage, 'documents/hr1/employee.pdf'), pdf));
+    await assertSucceeds(uploadBytes(ref(hrStorage, 'resumes/hr1/candidate.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'resumes/candidate.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'offer_letters/e1/offer.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'monitoring/emp_a1/screen.jpg'), new Blob(['image'], { type: 'image/jpeg' })));
+    const ownFile = await getBytes(ref(empAStorage, 'leave_attachments/emp_a1/leave.pdf'));
+    assert.ok(ownFile.byteLength > 0);
+    await assertFails(getBytes(ref(empBStorage, 'leave_attachments/emp_a1/leave.pdf')));
   });
 
   await t.test('Case 8: Department Manager reads own dept leave but denied unrelated dept leave', async () => {
