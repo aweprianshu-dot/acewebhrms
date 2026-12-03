@@ -215,7 +215,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   const handleAvatarUpload = async (file: File) => {
     setAvatarUploading(true);
     try {
-      const url = await uploadToStorage('avatars', file);
+      const url = await uploadToStorage(`avatars/${firebaseUser.uid}`, file);
       setAvatarUrl(url);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Avatar upload failed');
