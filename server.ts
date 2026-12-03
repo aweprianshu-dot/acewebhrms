@@ -43,7 +43,7 @@ import {
   parseServiceAccountFromEnv,
   type ParsedServiceAccountResult,
 } from './src/server/firebaseAdminConfig.ts';
-import { resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
+import { calculateOvertimeMinutes, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
 import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -752,10 +752,10 @@ async function startServer() {
       const now = new Date();
       const date = dateInTimezone(now, employee.timezone);
       const recordId = `${uid}_${date}`;
-      const localHour = Number(timeInTimezone(now, employee.timezone).slice(0, 2));
-      const isNightShift = localHour >= 18 || localHour < 6;
-      const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const startMinutes = minutesOfDay(employee.policy.workStartTime, 570);
+      const endMinutes = minutesOfDay(employee.policy.workEndTime, 1110);
+      const isNightShift = startMinutes >= 18 * 60 || startMinutes < 6 * 60 || endMinutes <= startMinutes;
+      const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const graceMinutes = Number(employee.policy.graceMinutes ?? 15);
       const currentMinutes = Number(timeInTimezone(now, employee.timezone).slice(0,2)) * 60 + Number(timeInTimezone(now, employee.timezone).slice(3,5));
       const lateMinutes = isNightShift ? 0 : Math.max(0, currentMinutes - startMinutes - graceMinutes);
@@ -861,7 +861,7 @@ async function startServer() {
         const expectedEndMs = record.isNightShift && record.expectedShiftEndAt ? new Date(String(record.expectedShiftEndAt)).getTime() : 0;
         const earlyDepartureMinutes = expectedEndMs ? Math.max(0, Math.ceil((expectedEndMs - now.getTime()) / 60000)) : Math.max(0, endMinutes - outMinutes);
         const isEarlyDeparture = earlyDepartureMinutes > 0;
-        const overtimeMinutes = record.isNightShift ? Math.max(0, elapsedMinutes - 480) : 0;
+        const overtimeMinutes = record.isNightShift ? calculateOvertimeMinutes(workingMinutes, 480) : 0;
         const status = confirmHalfDay ? 'half_day' : resolveCheckoutStatus({
           currentStatus: String(record.status || 'present'),
           workingMinutes,
