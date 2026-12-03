@@ -353,3 +353,9 @@ export function resolveCheckoutStatus(params: {
 }
 
 
+
+
+/** Overtime is based on net working minutes, never elapsed time including breaks. */
+export function calculateOvertimeMinutes(workingMinutes: number, scheduledMinutes = 480): number {
+  return Math.max(0, Math.round(Number(workingMinutes || 0) - Math.max(0, Number(scheduledMinutes || 0))));
+}
