@@ -1,6 +1,3 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import ExcelJS from 'exceljs';
 import type { Payslip } from '../types/hrms';
 
 export interface ExcelSheetInput {
@@ -10,6 +7,7 @@ export interface ExcelSheetInput {
 }
 
 export async function buildXlsxBuffer(sheets: ExcelSheetInput[]): Promise<ArrayBuffer> {
+  const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'ACE HRMS — ACE Web Experts';
   workbook.created = new Date();
@@ -112,7 +110,8 @@ export function formatCurrency(amount: number, currency = 'USD'): string {
   }
 }
 
-export function generatePayslipPdf(payslip: Payslip, companyName = 'ACE Web Experts', companyAddress = ''): void {
+export async function generatePayslipPdf(payslip: Payslip, companyName = 'ACE Web Experts', companyAddress = ''): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const resolvedAddress = companyAddress || (typeof window !== 'undefined' ? window.location.host : 'ACE HRMS');
 
@@ -205,12 +204,13 @@ export function generatePayslipPdf(payslip: Payslip, companyName = 'ACE Web Expe
   doc.save(`Payslip_${payslip.employeeName.replace(/\s+/g, '_')}_${payslip.month}.pdf`);
 }
 
-export function generateReportPdf(
+export async function generateReportPdf(
   title: string,
   subtitle: string,
   columns: string[],
   rows: (string | number)[][]
-): void {
+): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ orientation: columns.length > 6 ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
   const width = doc.internal.pageSize.getWidth();
 
