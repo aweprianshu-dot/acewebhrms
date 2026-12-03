@@ -292,7 +292,7 @@ test('night shift countdown and early departure use net working time after lunch
     lunchStartTime: '2026-12-03T20:30:00.000Z',
     lunchEndTime: '2026-12-03T21:15:00.000Z',
     actualLunchMinutes: 45, workingMinutes: 0, breakMinutes: 45,
-    scheduledShiftMinutes: 480, isNightShift: true,
+    scheduledShiftMinutes: 435, isNightShift: true,
     expectedShiftEndAt: '2026-12-04T00:30:00.000Z',
     status: 'present', isLate: false, isEarlyDeparture: false,
   };
@@ -302,8 +302,8 @@ test('night shift countdown and early departure use net working time after lunch
     policy,
   });
   assert.equal(stats.netWorkingSeconds, 6.25 * 60 * 60);
-  assert.equal(stats.remainingWorkingSeconds, 1.75 * 60 * 60);
-  assert.equal(stats.progressPercent, 78);
+  assert.equal(stats.remainingWorkingSeconds, 60 * 60);
+  assert.equal(stats.progressPercent, 86);
 });
 
 test('buildXlsxBuffer creates a valid XLSX zip archive buffer', async () => {
