@@ -27,6 +27,7 @@ import {
   computeProjectedFinishIso,
   isWeeklyOffDate,
   resolveCheckoutStatus,
+  calculateOvertimeMinutes,
 } from '../src/utils/attendanceUtils.ts';
 import { isMonitoringAgentOnline } from '../src/utils/monitoringUtils.ts';
 import { partitionOrgChartHierarchy } from '../src/utils/orgChartUtils.ts';
@@ -777,6 +778,12 @@ test('leave visibility and governance enforce Team Lead isolation, Super Admin p
 
   const shortPatch = buildApprovedLeaveBalancePatch(bal, { leaveType: 'short', dayPart: 'short', daysCount: 0.25 });
   assert.deepEqual(shortPatch, {});
+});
+
+test('night-shift overtime excludes recorded breaks', () => {
+  assert.equal(calculateOvertimeMinutes(480, 480), 0);
+  assert.equal(calculateOvertimeMinutes(525, 480), 45);
+  assert.equal(calculateOvertimeMinutes(450, 480), 0);
 });
 
 test('resolveCheckoutStatus preserves late and half_day penalty statuses on early checkout', () => {
