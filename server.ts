@@ -1029,6 +1029,7 @@ async function startServer() {
       const id = uid;
       await adminDb.collection('monitoringAgentStatus').doc(id).set({
         uid, employeeName: employee.employeeName, departmentId: employee.departmentId,
+        teamId: employee.teamId, teamLeadUid: employee.teamLeadUid, reportingManagerUid: employee.reportingManagerUid,
         date, lastHeartbeat: now.toISOString(), agentVersion: String(req.body?.agentVersion || ''),
         state: String(req.body?.state || 'unknown'), updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
