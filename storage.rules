@@ -48,10 +48,15 @@ service firebase.storage {
       allow delete: if false;
     }
 
+    match /avatars/{uid}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isOwner(uid) && isImageUpload(5 * 1024 * 1024);
+      allow delete: if false;
+    }
+
     match /avatars/{fileName} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isImageUpload(5 * 1024 * 1024);
-      allow delete: if false;
+      allow write: if false;
     }
 
     // Legacy unscoped paths are intentionally closed; new uploads must use UID-scoped paths.
