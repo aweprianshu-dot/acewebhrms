@@ -381,6 +381,9 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
     await assertSucceeds(uploadBytes(ref(hrStorage, 'resumes/hr1/candidate.pdf'), pdf));
     await assertFails(uploadBytes(ref(hrStorage, 'resumes/candidate.pdf'), pdf));
     await assertFails(uploadBytes(ref(hrStorage, 'offer_letters/e1/offer.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'documents/emp_a1/unsafe.bin'), new Blob(['executable'], { type: 'application/octet-stream' })));
+    await assertSucceeds(uploadBytes(ref(empAStorage, 'avatars/emp_a1/avatar.png'), new Blob(['image'], { type: 'image/png' })));
+    await assertFails(uploadBytes(ref(empAStorage, 'avatars/emp_b1/avatar.png'), new Blob(['image'], { type: 'image/png' })));
     await assertFails(uploadBytes(ref(hrStorage, 'monitoring/emp_a1/screen.jpg'), new Blob(['image'], { type: 'image/jpeg' })));
     const ownFile = await getBytes(ref(empAStorage, 'leave_attachments/emp_a1/leave.pdf'));
     assert.ok(ownFile.byteLength > 0);
