@@ -43,7 +43,7 @@ import {
   parseServiceAccountFromEnv,
   type ParsedServiceAccountResult,
 } from './src/server/firebaseAdminConfig.ts';
-import { calculateOvertimeMinutes, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
+import { calculateLateMinutesForShift, calculateOvertimeMinutes, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
 import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -757,8 +757,9 @@ async function startServer() {
       const isNightShift = startMinutes >= 18 * 60 || startMinutes < 6 * 60 || endMinutes <= startMinutes;
       const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const graceMinutes = Number(employee.policy.graceMinutes ?? 15);
-      const currentMinutes = Number(timeInTimezone(now, employee.timezone).slice(0,2)) * 60 + Number(timeInTimezone(now, employee.timezone).slice(3,5));
-      const lateMinutes = isNightShift ? 0 : Math.max(0, currentMinutes - startMinutes - graceMinutes);
+      const localTime = timeInTimezone(now, employee.timezone);
+      const currentMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
+      const lateMinutes = calculateLateMinutesForShift(currentMinutes, startMinutes, endMinutes, graceMinutes);
       const historySnap = lateMinutes > 0 ? await adminDb.collection('attendance').where('uid','==',uid).get() : null;
       const priorLateMarks = historySnap?.docs.filter((d) => {
         const record = d.data();
