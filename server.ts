@@ -611,6 +611,9 @@ async function loadActiveEmployee(uid: string, email?: string) {
     employeeId: employee?.id || employeeSnap.docs[0]?.id || uid,
     employeeName: employee?.fullName || user.displayName || 'Employee',
     departmentId: employee?.departmentId || roleData?.departmentId || (isBootstrapOwner ? '__executive_private__' : 'unassigned'),
+    teamId: employee?.teamId || roleData?.teamId || '',
+    teamLeadUid: employee?.teamLeadUid || '',
+    reportingManagerUid: employee?.reportingManagerUid || '',
     timezone,
     countryCode: employee?.countryCode || 'IN',
     policy: { ...policy, workStartTime: employee?.shiftStartTime || policy.workStartTime, workEndTime: employee?.shiftEndTime || policy.workEndTime } as Record<string, any>,
@@ -1097,6 +1100,7 @@ async function startServer() {
       }
       await adminDb.collection('monitoringSnapshots').doc(snapshotId).set({
         id: snapshotId, uid, employeeName: employee.employeeName, departmentId: employee.departmentId,
+        teamId: employee.teamId, teamLeadUid: employee.teamLeadUid, reportingManagerUid: employee.reportingManagerUid,
         date: shiftDate, capturedAt: now.toISOString(), timestampMs: now.getTime(),
         storagePath: storedInBucket ? storagePath : null,
         imageBackend: storedInBucket ? 'firebase-storage' : 'firestore-fallback',
@@ -1109,6 +1113,7 @@ async function startServer() {
       // Keep the live agent row useful even before an admin opens the screenshot gallery.
       await adminDb.collection('monitoringAgentStatus').doc(uid).set({
         uid, employeeName: employee.employeeName, departmentId: employee.departmentId,
+        teamId: employee.teamId, teamLeadUid: employee.teamLeadUid, reportingManagerUid: employee.reportingManagerUid,
         date, lastScreenshotAt: now.toISOString(), lastScreenshotId: snapshotId,
         lastHeartbeat: now.toISOString(), state: 'monitoring',
         updatedAt: FieldValue.serverTimestamp(),
@@ -1134,8 +1139,14 @@ async function startServer() {
       const targetUid = String(req.body?.uid || '').trim();
       if (!targetUid || targetUid.length > 128 || targetUid === req.user.uid) { res.status(400).json({ error: 'Select a valid employee.' }); return; }
       const target = await loadActiveEmployee(targetUid);
-      if (['dept_manager','team_lead'].includes(String(actorRole.role)) && actorRole.departmentId !== target.departmentId) {
+      if (actorRole.role === 'dept_manager' && actorRole.departmentId !== target.departmentId) {
         res.status(403).json({ error: 'Employee is outside your department scope.' }); return;
+      }
+      if (actorRole.role === 'team_lead' &&
+        target.teamLeadUid !== req.user.uid &&
+        target.reportingManagerUid !== req.user.uid &&
+        !(actorRole.teamId && target.teamId === actorRole.teamId)) {
+        res.status(403).json({ error: 'Employee is outside your assigned team scope.' }); return;
       }
       const [consentSnap, statusSnap] = await Promise.all([
         adminDb.collection('monitoringConsents').doc(targetUid).get(),
@@ -1151,6 +1162,7 @@ async function startServer() {
       const sessionRef = adminDb.collection('monitoringLiveSessions').doc(targetUid);
       await sessionRef.set({
         uid: targetUid, employeeName: target.employeeName, departmentId: target.departmentId,
+        teamId: target.teamId, teamLeadUid: target.teamLeadUid, reportingManagerUid: target.reportingManagerUid,
         active: true, requestedBy: req.user.uid, requestedByEmail: req.user.email || '',
         startedAt: new Date(now).toISOString(), expiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
         latestCapturedAt: null, updatedAt: FieldValue.serverTimestamp(),
@@ -1179,8 +1191,12 @@ async function startServer() {
       const current = await ref.get();
       if (!current.exists) { res.json({ success: true }); return; }
       const target = current.data()!;
-      if (['dept_manager','team_lead'].includes(String(role.role)) && role.departmentId !== target.departmentId) {
+      if (role.role === 'dept_manager' && role.departmentId !== target.departmentId) {
         res.status(403).json({ error: 'Employee is outside your department scope.' }); return;
+      }
+      if (role.role === 'team_lead' && target.teamLeadUid !== req.user!.uid &&
+        target.reportingManagerUid !== req.user!.uid && !(role.teamId && target.teamId === role.teamId)) {
+        res.status(403).json({ error: 'Employee is outside your assigned team scope.' }); return;
       }
       await ref.set({ active: false, stoppedAt: new Date().toISOString(), stoppedBy: req.user!.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await adminDb.collection('monitoringLiveFrames').doc(uid).delete().catch(() => {});
@@ -1267,9 +1283,14 @@ async function startServer() {
       ]);
       const role = roleSnap.data();
       const session = sessionSnap.data();
-      const allowed = roleSnap.exists && role?.status === 'active'
-        && ['super_admin','hr_manager'].includes(String(role?.role))
-        || roleSnap.exists && role?.status === 'active' && ['dept_manager','team_lead'].includes(String(role?.role)) && role?.departmentId === session?.departmentId;
+      const isActiveRole = roleSnap.exists && role?.status === 'active';
+      const allowed = isActiveRole && ['super_admin','hr_manager'].includes(String(role?.role))
+        || isActiveRole && role?.role === 'dept_manager' && role?.departmentId === session?.departmentId
+        || isActiveRole && role?.role === 'team_lead' && (
+          session?.teamLeadUid === req.user!.uid ||
+          session?.reportingManagerUid === req.user!.uid ||
+          Boolean(role?.teamId && session?.teamId === role.teamId)
+        );
       if (!allowed || !sessionSnap.exists || session?.active !== true || new Date(String(session.expiresAt || 0)).getTime() <= Date.now()) {
         res.status(403).json({ error: 'No active live preview or access denied.' }); return;
       }
@@ -1293,7 +1314,12 @@ async function startServer() {
       const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
       const role = roleSnap.data();
       const isManager = ['super_admin', 'hr_manager'].includes(String(role?.role))
-        || (['dept_manager', 'team_lead'].includes(String(role?.role)) && role?.departmentId === snapshot.departmentId)
+        || (role?.role === 'dept_manager' && role?.departmentId === snapshot.departmentId)
+        || (role?.role === 'team_lead' && (
+          snapshot.teamLeadUid === req.user.uid ||
+          snapshot.reportingManagerUid === req.user.uid ||
+          Boolean(role?.teamId && snapshot.teamId === role.teamId)
+        ))
         || snapshot.uid === req.user.uid;
       if (!role || role.status !== 'active' || !isManager) { res.status(403).json({ error: 'You are not allowed to view this employee screenshot.' }); return; }
       let url: string;
