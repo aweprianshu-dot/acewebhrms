@@ -272,6 +272,40 @@ test('attendanceUtils computes net working time, projected finish, and weekly of
   assert.ok(computeProjectedFinishIso({ record, now, policy }) !== null);
 });
 
+test('night shift countdown and early departure use net working time after lunch', () => {
+  const policy: WorkPolicySettings = {
+    id: 'workPolicy',
+    workStartTime: '22:00',
+    workEndTime: '06:00',
+    lunchStartTime: '02:00',
+    lunchEndTime: '02:45',
+    graceMinutes: 15,
+    breakMinutes: 45,
+    halfDayThresholdMinutes: 240,
+    officeTimezone: 'Asia/Kolkata',
+    weeklyOffs: [],
+  };
+  const record: AttendanceRecord = {
+    id: 'night_2026-12-03', uid: 'night', employeeId: 'night_emp',
+    employeeName: 'Night Employee', departmentId: 'dept_ops', date: '2026-12-03',
+    checkInTime: '2026-12-03T16:30:00.000Z',
+    lunchStartTime: '2026-12-03T20:30:00.000Z',
+    lunchEndTime: '2026-12-03T21:15:00.000Z',
+    actualLunchMinutes: 45, workingMinutes: 0, breakMinutes: 45,
+    scheduledShiftMinutes: 480, isNightShift: true,
+    expectedShiftEndAt: '2026-12-04T00:30:00.000Z',
+    status: 'present', isLate: false, isEarlyDeparture: false,
+  };
+  const stats = computeShiftWorkingStats({
+    record,
+    now: new Date('2026-12-03T23:30:00.000Z'),
+    policy,
+  });
+  assert.equal(stats.netWorkingSeconds, 6.25 * 60 * 60);
+  assert.equal(stats.remainingWorkingSeconds, 1.75 * 60 * 60);
+  assert.equal(stats.progressPercent, 78);
+});
+
 test('buildXlsxBuffer creates a valid XLSX zip archive buffer', async () => {
   const buf = await buildXlsxBuffer([
     {
