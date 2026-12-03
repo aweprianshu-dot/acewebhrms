@@ -64,8 +64,17 @@ function makeAuthCtx(env: RulesTestEnvironment, uid: string, email: string) {
 
 test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)', async (t) => {
   const { host, port } = parseEmulatorHost();
-  const reachable = await isFirestoreEmulatorRunning(host, port);
+  // The emulator process can be announced by the CLI before its HTTP endpoint is ready.
+  // Retry briefly instead of silently skipping the security suite during normal CI startup.
+  let reachable = false;
+  for (let attempt = 0; attempt < 30 && !reachable; attempt += 1) {
+    reachable = await isFirestoreEmulatorRunning(host, port);
+    if (!reachable) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
   if (!reachable) {
+    if (process.env.CI === 'true') {
+      assert.fail(`Firestore emulator did not become ready at ${host}:${port} in CI.`);
+    }
     t.skip(`Firestore emulator not active at ${host}:${port} (Java JRE unavailable or emulator not started).`);
     return;
   }
