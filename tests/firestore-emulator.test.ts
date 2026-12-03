@@ -15,6 +15,7 @@ import {
   getDoc,
   getDocs,
   query,
+  or,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -389,6 +390,13 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
       getDocs(query(collection(tlADb, 'monitoringSnapshots'), where('teamLeadUid', '==', 'tl_a'))),
     );
     assert.deepEqual(teamRows.docs.map((row) => row.id), ['shot_team_a']);
+    const scopedRows = await assertSucceeds(
+      getDocs(query(collection(tlADb, 'monitoringSnapshots'), or(
+        where('teamLeadUid', '==', 'tl_a'),
+        where('reportingManagerUid', '==', 'tl_a'),
+      ))),
+    );
+    assert.deepEqual(scopedRows.docs.map((row) => row.id), ['shot_team_a']);
   });
 
   await t.test('Storage Emulator: employee files are UID-scoped and sensitive legacy paths are closed', async () => {
