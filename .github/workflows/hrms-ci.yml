@@ -4,22 +4,33 @@ on:
   pull_request:
     branches:
       - main
-      - feat/hrms-night-shift-payroll-birthday-monitoring
   push:
     branches:
-      - feat/monthly-paid-leave-manual-lunch-birthday-shift-hours
+      - main
+      - fix/production-stability-dec-2026
 
 permissions:
   contents: read
 
 jobs:
-  lint-and-build:
+  lint-build-and-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run build
+      - name: TypeScript checks
+        run: bun run lint
+      - name: Production build
+        run: bun run build
+      - name: Firestore rules static verification
+        run: bunx tsx firestore.rules.test.ts
+      - name: HRMS, leave, backend and desktop-agent tests
+        run: bunx tsx --test tests/hrms.test.ts tests/desktop-agent.test.ts tests/leave-security.test.ts tests/backend-admin.test.ts tests/firestore-emulator.test.ts
+      - name: Desktop agent syntax checks
+        run: node --check desktop-agent/main.cjs && node --check desktop-agent/preload.cjs && node --check desktop-agent/agent-core.cjs
