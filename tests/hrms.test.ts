@@ -28,6 +28,7 @@ import {
   isWeeklyOffDate,
   resolveCheckoutStatus,
   calculateOvertimeMinutes,
+  calculateLateMinutesForShift,
 } from '../src/utils/attendanceUtils.ts';
 import { isMonitoringAgentOnline } from '../src/utils/monitoringUtils.ts';
 import { partitionOrgChartHierarchy } from '../src/utils/orgChartUtils.ts';
@@ -784,6 +785,13 @@ test('night-shift overtime excludes recorded breaks', () => {
   assert.equal(calculateOvertimeMinutes(480, 480), 0);
   assert.equal(calculateOvertimeMinutes(525, 480), 45);
   assert.equal(calculateOvertimeMinutes(450, 480), 0);
+});
+
+test('calculateLateMinutesForShift handles day, overnight and after-midnight shifts', () => {
+  assert.equal(calculateLateMinutesForShift(9 * 60 + 20, 9 * 60, 18 * 60, 15), 5);
+  assert.equal(calculateLateMinutesForShift(8 * 60 + 50, 9 * 60, 18 * 60, 15), 0);
+  assert.equal(calculateLateMinutesForShift(22 * 60 + 30, 22 * 60, 6 * 60, 15), 15);
+  assert.equal(calculateLateMinutesForShift(30, 22 * 60, 6 * 60, 15), 135);
 });
 
 test('resolveCheckoutStatus preserves late and half_day penalty statuses on early checkout', () => {
