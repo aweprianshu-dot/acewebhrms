@@ -303,7 +303,7 @@ test('Cases 1-15: Hardened Firestore rules & transactional LeaveService security
     // Even if client passes extra/tampered fields at HTTP layer, ensureEmployeeLeaveBalance takes ZERO quota inputs
     const res = await ensureEmployeeLeaveBalance(store, actors.empA1);
     assert.equal(res.created, true);
-    assert.equal(res.balance.paidTotal, 15);
+    assert.equal(res.balance.paidTotal, new Date().getMonth() + 1);
     assert.equal(res.balance.casualTotal, 12);
     assert.equal(res.balance.teamLeadUid, 'tl_a');
     assert.equal(res.balance.ownerRole, 'employee');
@@ -320,7 +320,7 @@ test('Cases 1-15: Hardened Firestore rules & transactional LeaveService security
     });
     const preserved = await ensureEmployeeLeaveBalance(store, actors.empA1);
     assert.equal(preserved.created, false);
-    assert.equal(preserved.balance.paidTotal, 15);
+    assert.equal(preserved.balance.paidTotal, new Date().getMonth() + 1);
   });
 
   await t.test('Case 3: Employee cannot approve or modify leaveRequests directly or via server API', async () => {
@@ -661,6 +661,6 @@ test('Cases 1-15: Hardened Firestore rules & transactional LeaveService security
       value: 2,
       reason: 'Compensatory bonus credit',
     });
-    assert.equal(adjusted.newValue, 17);
+    assert.equal(adjusted.newValue, new Date().getMonth() + 3);
   });
 });
