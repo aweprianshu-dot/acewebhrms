@@ -355,6 +355,21 @@ export function resolveCheckoutStatus(params: {
 
 
 
+/** Late arrival minutes for day and overnight schedules, including after-midnight clock-ins. */
+export function calculateLateMinutesForShift(
+  currentMinutes: number,
+  startMinutes: number,
+  endMinutes: number,
+  graceMinutes = 15,
+): number {
+  const current = Math.min(1439, Math.max(0, Math.floor(Number(currentMinutes) || 0)));
+  const start = Math.min(1439, Math.max(0, Math.floor(Number(startMinutes) || 0)));
+  const end = Math.min(1439, Math.max(0, Math.floor(Number(endMinutes) || 0)));
+  const grace = Math.max(0, Math.floor(Number(graceMinutes) || 0));
+  const normalizedCurrent = end <= start && current < end ? current + 1440 : current;
+  return Math.max(0, normalizedCurrent - start - grace);
+}
+
 /** Overtime is based on net working minutes, never elapsed time including breaks. */
 export function calculateOvertimeMinutes(workingMinutes: number, scheduledMinutes = 480): number {
   return Math.max(0, Math.round(Number(workingMinutes || 0) - Math.max(0, Number(scheduledMinutes || 0))));
