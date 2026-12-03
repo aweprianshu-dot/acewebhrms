@@ -294,6 +294,19 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
     await setDoc(doc(db, 'monitoringAgentStatus', 'emp_b1'), {
       uid: 'emp_b1', departmentId: 'dept_eng', teamLeadUid: 'tl_b', reportingManagerUid: 'tl_b',
     });
+
+    await setDoc(doc(db, 'dailyWorkReports', 'wr_tl_self'), {
+      id: 'wr_tl_self', uid: 'tl_a', employeeName: 'Team Lead A', departmentId: 'dept_eng',
+      date: '2026-12-03', project: 'Management', description: 'Own report', minutes: 60,
+      status: 'done', blockers: '', tomorrow: '', reviewStatus: 'submitted',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'dailyWorkReports', 'wr_emp_a1'), {
+      id: 'wr_emp_a1', uid: 'emp_a1', employeeName: 'Emp A1', departmentId: 'dept_eng',
+      date: '2026-12-03', project: 'Engineering', description: 'Team report', minutes: 120,
+      status: 'done', blockers: '', tomorrow: '', reviewStatus: 'submitted',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
   });
 
   await t.test('Case 1 & 2: Employee cannot create own leaveBalances doc or arbitrary paidTotal: 999', async () => {
@@ -354,6 +367,16 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
     await assertSucceeds(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_a1')));
     await assertSucceeds(getDoc(doc(tlADb, 'leaveBalances', 'emp_a1')));
     await assertFails(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_b1')));
+  });
+
+  await t.test('Managers cannot approve or reject their own daily work reports', async () => {
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
+    await assertFails(updateDoc(doc(tlADb, 'dailyWorkReports', 'wr_tl_self'), {
+      reviewStatus: 'approved', reviewerComment: '', updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(tlADb, 'dailyWorkReports', 'wr_emp_a1'), {
+      reviewStatus: 'approved', reviewerComment: '', updatedAt: serverTimestamp(),
+    }));
   });
 
   await t.test('Team Lead monitoring access is limited to assigned team', async () => {
