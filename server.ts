@@ -1347,6 +1347,30 @@ async function startServer() {
     }
   });
 
+  // Readiness probe for hosting platforms: unlike /api/health (process liveness),
+  // this endpoint fails when the configured Firestore database is unavailable.
+  app.get('/api/ready', async (_req, res) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        adminDb.collection('settings').doc('company').get(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('FIRESTORE_READINESS_TIMEOUT')), 4000);
+        }),
+      ]);
+      res.json({ status: 'ready', firestoreConnected: true, timestamp: new Date().toISOString() });
+    } catch (error) {
+      res.status(503).json({
+        status: 'not_ready',
+        firestoreConnected: false,
+        reason: error instanceof Error ? error.message : 'Firestore unavailable',
+        timestamp: new Date().toISOString(),
+      });
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  });
+
   app.get('/api/health', async (req, res) => {
     let adminFirestoreConnected = false;
     let adminFirestoreStatus: 'ok' | 'permission_denied' | 'unauthenticated' | 'timeout' | 'error' = 'error';
