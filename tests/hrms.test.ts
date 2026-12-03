@@ -19,6 +19,7 @@ import {
   buildCancelledApprovedLeaveRefundPatch,
   detectTeamLeaveClashes,
   computeCarryForwardReset,
+  accrueMonthlyPaidLeave,
   comparePayrollRuns,
 } from '../src/utils/workflowUtils.ts';
 import {
@@ -166,8 +167,36 @@ test('workflowUtils evaluates role approvals, leave clashes, carry-forward reset
   const nextBal = computeCarryForwardReset(balance, policy, 2027, true, 6);
   assert.equal(nextBal.year, 2027);
   assert.equal(nextBal.carriedForwardDays, 6); // unused paid was 10, capped at 6
-  assert.equal(nextBal.paidTotal, 24);
+  assert.equal(nextBal.paidTotal, 7); // 6 carried days + January's monthly credit
   assert.equal(nextBal.paidUsed, 0);
+
+  const legacyBalance: LeaveBalance = {
+    uid: 'legacy',
+    employeeId: 'legacy',
+    year: 2026,
+    casualTotal: 12,
+    casualUsed: 0,
+    sickTotal: 10,
+    sickUsed: 0,
+    paidTotal: 15,
+    paidUsed: 2,
+    emergencyTotal: 5,
+    emergencyUsed: 0,
+    unpaidUsed: 0,
+  };
+  const migratedLegacy = accrueMonthlyPaidLeave(legacyBalance, policy, 2026, 11);
+  assert.equal(migratedLegacy.paidTotal, 15, 'legacy quota is preserved without double-crediting prior months');
+  assert.equal(migratedLegacy.paidAccruedThroughMonth, 11);
+  const nextMonthLegacy = accrueMonthlyPaidLeave(migratedLegacy, policy, 2026, 12);
+  assert.equal(nextMonthLegacy.paidTotal, 16, 'only the next uncredited calendar month is added');
+
+  const freshBalance = accrueMonthlyPaidLeave({
+    uid: 'fresh', employeeId: 'fresh', year: 2026,
+    casualTotal: 12, casualUsed: 0, sickTotal: 10, sickUsed: 0,
+    paidTotal: 0, paidUsed: 0, paidAccruedThroughMonth: 0,
+    emergencyTotal: 5, emergencyUsed: 0, unpaidUsed: 0,
+  }, policy, 2026, 11);
+  assert.equal(freshBalance.paidTotal, 11, 'new balances accrue one day per calendar month');
 
   const prevRun: PayrollRun = {
     id: 'pr1',
