@@ -292,7 +292,7 @@ export function computeShiftWorkingStats(params: {
   const netWorkingSeconds = Math.max(0, elapsedTotalSeconds - lunchDeductedSeconds);
   // All shifts are measured against net working time; recorded lunch is excluded.
   // This prevents an overnight employee's countdown from consuming break time.
-  const targetMinutes = Math.max(0, Number(record.scheduledShiftMinutes || sched.netWorkingTargetMinutes));
+  const targetMinutes = Math.max(0, Number(record.isNightShift ? record.scheduledShiftMinutes || sched.netWorkingTargetMinutes : sched.netWorkingTargetMinutes));
   const targetSecs = targetMinutes * 60;
   const remainingWorkingSeconds = Math.max(0, targetSecs - netWorkingSeconds);
   const progressPercent = targetSecs > 0
