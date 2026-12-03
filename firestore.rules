@@ -1628,17 +1628,29 @@ service cloud.firestore {
     }
 
     match /monitoringAgentStatus/{uid} {
-      allow get: if isVerified() && (request.auth.uid == uid || isSuperAdmin() || isHR() || (isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId()));
-      allow list: if isVerified() && (request.auth.uid == uid || resource.data.uid == request.auth.uid || isSuperAdmin() || isHR() || (isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId()));
+      allow get: if isVerified() && (
+        request.auth.uid == uid || isSuperAdmin() || isHR() ||
+        (isDeptManager() && resource.data.departmentId == myDepartmentId()) ||
+        (isTeamLead() && (resource.data.teamLeadUid == request.auth.uid || resource.data.reportingManagerUid == request.auth.uid))
+      );
+      allow list: if isVerified() && (
+        request.auth.uid == uid || resource.data.uid == request.auth.uid || isSuperAdmin() || isHR() ||
+        (isDeptManager() && resource.data.departmentId == myDepartmentId()) ||
+        (isTeamLead() && (resource.data.teamLeadUid == request.auth.uid || resource.data.reportingManagerUid == request.auth.uid))
+      );
       allow create, update, delete: if false;
     }
 
     match /monitoringSnapshots/{snapshotId} {
       allow get: if isVerified() && isValidId(snapshotId) && (
-        isSuperAdmin() || isHR() || resource.data.uid == request.auth.uid || (isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId())
+        isSuperAdmin() || isHR() || resource.data.uid == request.auth.uid ||
+        (isDeptManager() && resource.data.departmentId == myDepartmentId()) ||
+        (isTeamLead() && (resource.data.teamLeadUid == request.auth.uid || resource.data.reportingManagerUid == request.auth.uid))
       );
       allow list: if isVerified() && (
-        isSuperAdmin() || isHR() || resource.data.uid == request.auth.uid || (isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId())
+        isSuperAdmin() || isHR() || resource.data.uid == request.auth.uid ||
+        (isDeptManager() && resource.data.departmentId == myDepartmentId()) ||
+        (isTeamLead() && (resource.data.teamLeadUid == request.auth.uid || resource.data.reportingManagerUid == request.auth.uid))
       );
       allow create, update, delete: if false;
     }
