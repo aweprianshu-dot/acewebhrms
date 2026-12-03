@@ -858,8 +858,6 @@ async function startServer() {
         const elapsedMinutes = Math.max(0, Math.round((now.getTime() - checkIn.getTime()) / 60000));
         const breakMinutes = Math.min(elapsedMinutes, breakMinutesFromSessions + legacyLunch);
         const workingMinutes = Math.max(0, elapsedMinutes - breakMinutes);
-        const localTime = timeInTimezone(now, employee.timezone);
-        const outMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
         const scheduledShiftMinutes = Math.max(0, Number(record.scheduledShiftMinutes || getScheduleMetrics(employee.policy).netWorkingTargetMinutes));
         const earlyDepartureMinutes = Math.max(0, scheduledShiftMinutes - workingMinutes);
         const isEarlyDeparture = earlyDepartureMinutes > 0;
