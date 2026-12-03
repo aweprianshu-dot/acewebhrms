@@ -170,16 +170,33 @@ export const PayrollModule: React.FC = () => {
         }),
       });
 
+      if (calcResult.payslips.length > 499) {
+        throw new Error('This payroll contains more than 499 employees. It must be split into a separately designed multi-batch payroll workflow before processing.');
+      }
+
       const runId = `run_${selectedMonth.replace('-', '_')}`;
       const runRef = doc(db, 'payrollRuns', runId);
+      const payslipRefs = calcResult.payslips.map((ps) =>
+        doc(db, 'payslips', `ps_${selectedMonth.replace('-', '_')}_${ps.employeeId}`),
+      );
+      if (new Set(payslipRefs.map((ref) => ref.id)).size !== payslipRefs.length) {
+        throw new Error('Payroll calculation returned duplicate employee payslips. No records were written.');
+      }
 
-      // Atomically protect an issued payroll month from accidental re-processing.
+      // Atomically protect an issued payroll month and every payslip from accidental re-processing.
       // The previous batch.set() silently replaced an existing run and its payslips.
       await runTransaction(db, async (transaction) => {
         const existingRun = await transaction.get(runRef);
         if (existingRun.exists()) {
           throw new Error(
             `Payroll for ${selectedMonth} has already been created. Existing payroll was left unchanged.`,
+          );
+        }
+
+        const existingPayslips = await Promise.all(payslipRefs.map((payslipRef) => transaction.get(payslipRef)));
+        if (existingPayslips.some((payslip) => payslip.exists())) {
+          throw new Error(
+            `One or more payslips for ${selectedMonth} already exist. Existing payroll records were left unchanged.`,
           );
         }
 
@@ -198,9 +215,10 @@ export const PayrollModule: React.FC = () => {
           updatedAt: serverTimestamp(),
         });
 
-        for (const ps of calcResult.payslips) {
-          const psId = `ps_${selectedMonth.replace('-', '_')}_${ps.employeeId}`;
-          transaction.set(doc(db, 'payslips', psId), {
+        for (let index = 0; index < calcResult.payslips.length; index += 1) {
+          const ps = calcResult.payslips[index];
+          const psId = payslipRefs[index].id;
+          transaction.set(payslipRefs[index], {
             ...ps,
             id: psId,
             runId,
