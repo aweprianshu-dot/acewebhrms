@@ -48,7 +48,7 @@ jobs:
           exit 1
       - name: HRMS, leave, backend and Firestore emulator tests
         run: |
-          npx --yes firebase-tools@14.22.0 emulators:exec --only firestore --project gen-lang-client-0209720424 "bunx tsx --test tests/hrms.test.ts tests/desktop-agent.test.ts tests/leave-security.test.ts tests/backend-admin.test.ts tests/firestore-emulator.test.ts" || {
+          npx --yes firebase-tools@14.22.0 emulators:exec --only firestore,storage --project gen-lang-client-0209720424 "bunx tsx --test tests/hrms.test.ts tests/desktop-agent.test.ts tests/leave-security.test.ts tests/backend-admin.test.ts tests/firestore-emulator.test.ts" || {
             echo "---- Firestore emulator debug log ----"
             cat firestore-debug.log 2>/dev/null || true
             echo "---- Firebase CLI debug log ----"
