@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, or, query, where } from 'firebase/firestore';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -33,14 +33,17 @@ type Snapshot = {
 type AgentStatus = MonitoringAgentStatusLike;
 
 export const MonitoringModule: React.FC = () => {
-  const { effectiveRole, employeeProfile, roleAssignment } = useAuth();
+  const { effectiveRole, employeeProfile, roleAssignment, firebaseUser } = useAuth();
   const { isLight } = useThemeMode();
   const chartTheme = getChartTheme(isLight);
 
   const role = effectiveRole || 'employee';
   const deptId = employeeProfile?.departmentId || roleAssignment?.departmentId || '';
   const canView = ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'].includes(role);
-  const isDeptScoped = role === 'dept_manager' || role === 'team_lead';
+  const isDeptManager = role === 'dept_manager';
+  const isTeamLead = role === 'team_lead';
+  const isDeptScoped = isDeptManager || isTeamLead;
+  const actorUid = firebaseUser?.uid || roleAssignment?.uid || '';
 
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [agentStatuses, setAgentStatuses] = useState<AgentStatus[]>([]);
@@ -69,13 +72,21 @@ export const MonitoringModule: React.FC = () => {
       return;
     }
 
-    const snapQ =
-      isDeptScoped && deptId
+    const snapQ = isTeamLead
+      ? query(collection(db, 'monitoringSnapshots'), or(
+          where('teamLeadUid', '==', actorUid),
+          where('reportingManagerUid', '==', actorUid),
+        ))
+      : isDeptManager && deptId
         ? query(collection(db, 'monitoringSnapshots'), where('departmentId', '==', deptId))
         : collection(db, 'monitoringSnapshots');
 
-    const statusQ =
-      isDeptScoped && deptId
+    const statusQ = isTeamLead
+      ? query(collection(db, 'monitoringAgentStatus'), or(
+          where('teamLeadUid', '==', actorUid),
+          where('reportingManagerUid', '==', actorUid),
+        ))
+      : isDeptManager && deptId
         ? query(collection(db, 'monitoringAgentStatus'), where('departmentId', '==', deptId))
         : collection(db, 'monitoringAgentStatus');
 
@@ -110,7 +121,7 @@ export const MonitoringModule: React.FC = () => {
       unsubSnaps();
       unsubStatus();
     };
-  }, [canView, isDeptScoped, deptId]);
+  }, [canView, isDeptScoped, isDeptManager, isTeamLead, deptId, actorUid]);
 
 
   useEffect(() => {
