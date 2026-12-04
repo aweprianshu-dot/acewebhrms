@@ -135,6 +135,11 @@ test('Live Express backend API connectivity, optional integrations, and attendan
     { method: 'POST', path: '/api/attendance/break-start' },
     { method: 'POST', path: '/api/attendance/break-end' },
     { method: 'POST', path: '/api/holidays/select-optional' },
+    { method: 'POST', path: '/api/payroll/calculate' },
+    { method: 'GET', path: '/api/backups/list' },
+    { method: 'POST', path: '/api/backups/run' },
+    { method: 'POST', path: '/api/backups/restore/preview' },
+    { method: 'POST', path: '/api/backups/restore/apply' },
   ];
 
   for (const route of protectedRoutes) {
