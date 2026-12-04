@@ -46,6 +46,7 @@ import {
 import { calculateLateMinutesForShift, calculateOvertimeMinutes, getScheduleMetrics, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
 import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
 import { hasAllowedActiveRole } from './src/server/authorization.ts';
+import { LocalBucket, normalizeObjectPath, contentTypeForPath } from './src/server/localStorageBucket.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,7 +90,16 @@ function createAdminApp() {
 const adminApp = createAdminApp();
 const adminAuth = getAuth(adminApp);
 const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId || '(default)');
-const adminBucket = firebaseConfig.storageBucket ? getStorage(adminApp).bucket(firebaseConfig.storageBucket) : null;
+// File storage backend. Default 'local' keeps uploads, screenshots and backups on this
+// server's disk (STORAGE_DIR). Set STORAGE_BACKEND=firebase to use Firebase Storage instead.
+type AdminBucket = ReturnType<ReturnType<typeof getStorage>['bucket']>;
+const storageBackend = (process.env.STORAGE_BACKEND || 'local').trim().toLowerCase();
+const localBucket: LocalBucket | null = storageBackend === 'firebase'
+  ? null
+  : new LocalBucket(process.env.STORAGE_DIR?.trim() || path.resolve(__dirname, 'storage-data'), process.env.FILES_SIGNING_SECRET?.trim());
+const adminBucket: AdminBucket | null = localBucket
+  ? (localBucket as unknown as AdminBucket)
+  : (firebaseConfig.storageBucket ? getStorage(adminApp).bucket(firebaseConfig.storageBucket) : null);
 
 interface AuthenticatedRequest extends Request {
   user?: {
@@ -672,6 +682,8 @@ async function startServer() {
   });
   app.use('/api/', (req, res, next) => {
     if (req.path.startsWith('/monitoring/')) return next();
+    // Signed file downloads (avatars, attachments) are verified per URL; don't count them against the API limit.
+    if (req.method === 'GET' && req.path.startsWith('/files/')) return next();
     return apiLimiter(req, res, next);
   });
 
@@ -680,6 +692,82 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
+  });
+
+  // ---- Server-disk file storage: uploads + signed downloads ----
+  const IMAGE_UPLOAD_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  const DOCUMENT_UPLOAD_TYPES = new Set([
+    ...IMAGE_UPLOAD_TYPES,
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ]);
+  // Mirrors storage.rules: owner folders must use the uploader's own UID; offer letters are HR-only.
+  const UPLOAD_FOLDERS: Record<string, { kind: 'image' | 'document'; scope: 'owner' | 'hr' }> = {
+    documents: { kind: 'document', scope: 'owner' },
+    leave_attachments: { kind: 'document', scope: 'owner' },
+    expenseReceipts: { kind: 'document', scope: 'owner' },
+    resumes: { kind: 'document', scope: 'owner' },
+    task_attachments: { kind: 'document', scope: 'owner' },
+    avatars: { kind: 'image', scope: 'owner' },
+    offer_letters: { kind: 'document', scope: 'hr' },
+  };
+
+  app.post('/api/files/upload', requireAuth, express.raw({ type: () => true, limit: '16mb' }), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!localBucket) { res.status(501).json({ error: 'Server file storage is not enabled (STORAGE_BACKEND=firebase).' }); return; }
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
+      const folderParts = String(req.query.folder || '').split('/').filter(Boolean);
+      const rule = UPLOAD_FOLDERS[folderParts[0] || ''];
+      if (!rule || folderParts.length !== 2 || !/^[A-Za-z0-9_-]{1,128}$/.test(folderParts[1]!)) {
+        res.status(400).json({ error: 'Invalid upload folder.' }); return;
+      }
+      if (rule.scope === 'owner' && folderParts[1] !== req.user.uid) {
+        res.status(403).json({ error: 'You can only upload into your own folder.' }); return;
+      }
+      if (rule.scope === 'hr') {
+        const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
+        const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+        if (!hasAllowedActiveRole(roleSnap.data(), ['super_admin', 'hr_manager'], isBootstrapOwner)) {
+          res.status(403).json({ error: 'Only HR can upload offer letters.' }); return;
+        }
+      }
+      const contentType = String(req.headers['content-type'] || '').split(';')[0]!.trim().toLowerCase();
+      const allowedTypes = rule.kind === 'image' ? IMAGE_UPLOAD_TYPES : DOCUMENT_UPLOAD_TYPES;
+      if (!allowedTypes.has(contentType)) {
+        res.status(415).json({ error: rule.kind === 'image' ? 'Only JPG, PNG or WebP images are allowed.' : 'Only PDF, Word or image files are allowed.' }); return;
+      }
+      const body = req.body as unknown;
+      if (!Buffer.isBuffer(body) || body.length === 0) { res.status(400).json({ error: 'Empty file.' }); return; }
+      const maxBytes = (rule.kind === 'image' ? 5 : 15) * 1024 * 1024;
+      if (body.length > maxBytes) { res.status(413).json({ error: `File is too large (max ${maxBytes / 1024 / 1024} MB).` }); return; }
+      const safeName = String(req.query.name || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'file';
+      const objectPath = `${folderParts[0]}/${folderParts[1]}/${Date.now()}_${safeName}`;
+      await localBucket.file(objectPath).save(body);
+      res.json({ url: localBucket.signedUrl(objectPath), path: objectPath });
+    } catch (err) {
+      console.error('[Files] Upload failed:', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Upload failed. Please try again.' });
+    }
+  });
+
+  app.get(/^\/api\/files\/(.+)$/, (req, res) => {
+    if (!localBucket) { res.status(404).json({ error: 'Not found.' }); return; }
+    let objectPath: string;
+    try { objectPath = normalizeObjectPath(String((req.params as Record<string, string>)[0] || '')); } catch { res.status(400).json({ error: 'Invalid file path.' }); return; }
+    const expires = Number(req.query.exp || 0) || 0;
+    if (!localBucket.verify(objectPath, String(req.query.sig || ''), expires)) {
+      res.status(403).json({ error: expires && Date.now() > expires ? 'This link has expired.' : 'Invalid file link.' }); return;
+    }
+    const fileContentType = contentTypeForPath(objectPath);
+    res.setHeader('Content-Type', fileContentType);
+    // Lock down anything opened directly; PDFs are exempt because browsers won't render them in a sandbox.
+    if (fileContentType !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader('Cache-Control', expires ? 'private, max-age=300' : 'private, max-age=86400');
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(objectPath).replace(/"/g, '')}"`);
+    res.sendFile(localBucket.file(objectPath).absolutePath, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'File not found.' });
+    });
   });
 
   app.get('/api/time', (_req, res) => {
