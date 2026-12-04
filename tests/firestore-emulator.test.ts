@@ -24,7 +24,6 @@ import {
 import { ref, uploadBytes, getBytes } from 'firebase/storage';
 
 const PROJECT_ID = 'gen-lang-client-0209720424';
-const FIRESTORE_DATABASE_ID = 'ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192';
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
 
 function parseEmulatorHost(): { host: string; port: number } {
@@ -101,7 +100,7 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    const db = ctx.firestore(FIRESTORE_DATABASE_ID);
+    const db = ctx.firestore();
     const now = new Date().toISOString();
 
     await setDoc(doc(db, 'system', 'setup'), {
@@ -312,7 +311,7 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await t.test('Case 1 & 2: Employee cannot create own leaveBalances doc or arbitrary paidTotal: 999', async () => {
-    const db = makeAuthCtx(testEnv, 'emp_b1', 'empb1@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const db = makeAuthCtx(testEnv, 'emp_b1', 'empb1@ace.com').firestore();
     await assertFails(
       setDoc(doc(db, 'leaveBalances', 'emp_b1'), {
         uid: 'emp_b1',
@@ -333,8 +332,8 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await t.test('Case 3, 5, 13, 14, 15: Client cannot write, approve, forge, refund, or mutate leaveRequests', async () => {
-    const empDb = makeAuthCtx(testEnv, 'emp_a1', 'empa1@ace.com').firestore(FIRESTORE_DATABASE_ID);
-    const tlDb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const empDb = makeAuthCtx(testEnv, 'emp_a1', 'empa1@ace.com').firestore();
+    const tlDb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
     await assertFails(
       setDoc(doc(empDb, 'leaveRequests', 'lr_forged'), {
         id: 'lr_forged',
@@ -359,20 +358,20 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await t.test('Case 4: Normal employee whose UID is in reportingManagerUid cannot read or list that leave', async () => {
-    const spoofDb = makeAuthCtx(testEnv, 'emp_spoof_mgr', 'spoof@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const spoofDb = makeAuthCtx(testEnv, 'emp_spoof_mgr', 'spoof@ace.com').firestore();
     await assertFails(getDoc(doc(spoofDb, 'leaveRequests', 'lr_emp_a1')));
     await assertFails(getDocs(query(collection(spoofDb, 'leaveRequests'), where('reportingManagerUid', '==', 'emp_spoof_mgr'))));
   });
 
   await t.test('Case 6 & 7: Team Lead can read own team leave but cannot read another team leave', async () => {
-    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
     await assertSucceeds(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_a1')));
     await assertSucceeds(getDoc(doc(tlADb, 'leaveBalances', 'emp_a1')));
     await assertFails(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_b1')));
   });
 
   await t.test('Managers cannot approve or reject their own daily work reports', async () => {
-    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
     await assertFails(updateDoc(doc(tlADb, 'dailyWorkReports', 'wr_tl_self'), {
       reviewStatus: 'approved', reviewerComment: '', updatedAt: serverTimestamp(),
     }));
@@ -382,7 +381,7 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await t.test('Team Lead monitoring access is limited to assigned team', async () => {
-    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
     await assertSucceeds(getDoc(doc(tlADb, 'monitoringSnapshots', 'shot_team_a')));
     await assertFails(getDoc(doc(tlADb, 'monitoringSnapshots', 'shot_team_b')));
     await assertSucceeds(getDoc(doc(tlADb, 'monitoringAgentStatus', 'emp_a1')));
@@ -423,13 +422,13 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await t.test('Case 8: Department Manager reads own dept leave but denied unrelated dept leave', async () => {
-    const dmDb = makeAuthCtx(testEnv, 'dm_eng', 'dm@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const dmDb = makeAuthCtx(testEnv, 'dm_eng', 'dm@ace.com').firestore();
     await assertSucceeds(getDoc(doc(dmDb, 'leaveRequests', 'lr_emp_a1')));
     await assertFails(getDoc(doc(dmDb, 'leaveRequests', 'lr_emp_design')));
   });
 
   await t.test('Case 9 & 10: HR cannot get or list Super Admin leaveBalance or private leaveRequest', async () => {
-    const hrDb = makeAuthCtx(testEnv, 'hr1', 'hr@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const hrDb = makeAuthCtx(testEnv, 'hr1', 'hr@ace.com').firestore();
     await assertFails(getDoc(doc(hrDb, 'leaveBalances', 'sa1')));
     await assertFails(getDocs(collection(hrDb, 'leaveBalances')));
     const scopedBal = await assertSucceeds(
@@ -440,11 +439,11 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
   });
 
   await t.test('Case 11 & 12: Designated approver reads assigned SA leave; SA reads all own private records', async () => {
-    const dmDb = makeAuthCtx(testEnv, 'dm_eng', 'dm@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const dmDb = makeAuthCtx(testEnv, 'dm_eng', 'dm@ace.com').firestore();
     await assertSucceeds(getDoc(doc(dmDb, 'leaveRequests', 'lr_sa_designated')));
     await assertFails(getDoc(doc(dmDb, 'leaveRequests', 'lr_sa_private')));
 
-    const saDb = makeAuthCtx(testEnv, 'sa1', 'sa@ace.com').firestore(FIRESTORE_DATABASE_ID);
+    const saDb = makeAuthCtx(testEnv, 'sa1', 'sa@ace.com').firestore();
     await assertSucceeds(getDoc(doc(saDb, 'leaveRequests', 'lr_sa_private')));
     await assertSucceeds(getDoc(doc(saDb, 'leaveBalances', 'sa1')));
   });
