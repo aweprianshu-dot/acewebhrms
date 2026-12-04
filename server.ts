@@ -647,7 +647,7 @@ async function startServer() {
     max: 120,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req) => (req as AuthenticatedRequest).user?.uid || req.ip,
+    keyGenerator: (req) => (req as AuthenticatedRequest).user?.uid || req.ip || 'unknown-ip',
     message: { error: 'Monitoring request rate limit exceeded for this account.' },
   });
   app.use('/api/', (req, res, next) => {
