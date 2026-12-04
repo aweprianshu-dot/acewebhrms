@@ -701,7 +701,7 @@ export const SettingsModule: React.FC = () => {
       }>('/api/backups/run', { method: 'POST', body: JSON.stringify({}) });
 
       setBackupStatusMsg(
-        `Server backup ${res.backupId} completed: ${res.totalRecords} Firestore records, ${res.storageFileCount} Storage items, SHA-256 ${res.checksumSha256.slice(0, 12)}…`
+        `Server backup ${res.backupId} completed: ${res.totalRecords} Firestore records and ${res.storageFileCount} Storage inventory entries (file contents are not archived), SHA-256 ${res.checksumSha256.slice(0, 12)}…`
       );
       flash('Server backup snapshot completed & recorded.');
     } catch (err) {
