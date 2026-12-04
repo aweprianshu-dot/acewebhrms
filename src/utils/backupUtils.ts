@@ -55,6 +55,7 @@ export interface StorageManifestItem {
   sizeBytes: number;
   contentType: string;
   updatedAt: string;
+  backupPath?: string;
 }
 
 export interface BackupDocumentEntry {
@@ -88,6 +89,7 @@ export interface BackupValidationResult {
   collectionCounts: Record<string, number>;
   totalRecords: number;
   storageFileCount: number;
+  storageManifest: StorageManifestItem[];
   normalizedCollections: Record<string, BackupDocumentEntry[]>;
   errors: string[];
   warnings: string[];
@@ -257,6 +259,7 @@ export async function validateAndVerifyBackupBundle(rawJson: string): Promise<Ba
       collectionCounts: {},
       totalRecords: 0,
       storageFileCount: 0,
+      storageManifest: [],
       normalizedCollections: {},
       errors: [err instanceof Error ? err.message : 'Invalid JSON backup payload.'],
       warnings: [],
@@ -335,7 +338,17 @@ export async function validateAndVerifyBackupBundle(rawJson: string): Promise<Ba
     totalRecords += list.length;
   }
 
-  const storageFileCount = Array.isArray(parsed.storageManifest) ? parsed.storageManifest.length : 0;
+  const storageManifest: StorageManifestItem[] = Array.isArray(parsed.storageManifest)
+    ? parsed.storageManifest.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+        .map((item) => ({
+          path: String(item.path || ''),
+          sizeBytes: Math.max(0, Number(item.sizeBytes || 0)),
+          contentType: String(item.contentType || 'application/octet-stream'),
+          updatedAt: String(item.updatedAt || ''),
+          ...(typeof item.backupPath === 'string' ? { backupPath: item.backupPath } : {}),
+        }))
+    : [];
+  const storageFileCount = storageManifest.length;
 
   return {
     valid: errors.length === 0,
@@ -347,6 +360,7 @@ export async function validateAndVerifyBackupBundle(rawJson: string): Promise<Ba
     collectionCounts,
     totalRecords,
     storageFileCount,
+    storageManifest,
     normalizedCollections,
     errors,
     warnings,
