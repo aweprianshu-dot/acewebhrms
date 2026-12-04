@@ -443,8 +443,12 @@ async function runAdminBackupJob(params: {
     const prunedIds = selectBackupsToPrune(pruneInput, retentionDays, retentionMaxCount);
     for (const delId of prunedIds) {
       const targetDoc = historySnap.docs.find((d) => d.id === delId)?.data();
-      if (adminBucket && targetDoc?.storagePath && String(targetDoc.storagePath).startsWith('backups/')) {
-        await adminBucket.file(String(targetDoc.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+      if (adminBucket) {
+        if (targetDoc?.storagePath && String(targetDoc.storagePath).startsWith('backups/')) {
+          await adminBucket.file(String(targetDoc.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+        }
+        const [archivedObjects] = await adminBucket.getFiles({ prefix: `backups/${delId}/storage/`, autoPaginate: true });
+        await Promise.all(archivedObjects.map((file) => file.delete({ ignoreNotFound: true }).catch(() => {})));
       }
       await adminDb.collection('backupHistory').doc(delId).delete();
     }
@@ -2282,6 +2286,22 @@ async function startServer() {
         return;
       }
 
+      let restoredStorageFiles = 0;
+      if (validation.storageManifest.some((item) => item.backupPath)) {
+        if (!adminBucket) throw new Error('Backup contains archived Storage files, but the Admin SDK Storage bucket is not configured.');
+        for (const item of validation.storageManifest) {
+          if (!item.backupPath) continue;
+          if (!item.backupPath.startsWith('backups/') || !item.path || item.path.startsWith('backups/')) {
+            throw new Error('Backup contains an unsafe Storage restore path.');
+          }
+          if (body.backupId && !item.backupPath.startsWith(`backups/${body.backupId}/storage/`)) {
+            throw new Error('Storage object does not belong to the selected backup archive.');
+          }
+          await adminBucket.file(item.backupPath).copy(adminBucket.file(item.path));
+          restoredStorageFiles += 1;
+        }
+      }
+
       const allowedSet = new Set<string>(RESTORABLE_COLLECTIONS);
       let restoredDocs = 0;
       let batch = adminDb.batch();
@@ -2314,11 +2334,11 @@ async function startServer() {
         action: 'BACKUP_RESTORED',
         targetCollection: 'backupHistory',
         targetId: body.backupId || 'uploaded_file',
-        summary: `Restored ${restoredDocs} document(s) from verified backup (${validation.exportedAt}).`,
+        summary: `Restored ${restoredDocs} document(s) and ${restoredStorageFiles} Storage file(s) from verified backup (${validation.exportedAt}).`,
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      res.json({ success: true, restoredDocs });
+      res.json({ success: true, restoredDocs, restoredStorageFiles });
     } catch (err) {
       res.status(isPermissionDeniedError(err) ? 503 : 400).json({
         error: err instanceof Error ? err.message : 'Backup restore failed.',
@@ -2337,8 +2357,12 @@ async function startServer() {
         return;
       }
       const data = snap.data()!;
-      if (adminBucket && data.storagePath && String(data.storagePath).startsWith('backups/')) {
-        await adminBucket.file(String(data.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+      if (adminBucket) {
+        if (data.storagePath && String(data.storagePath).startsWith('backups/')) {
+          await adminBucket.file(String(data.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+        }
+        const [archivedObjects] = await adminBucket.getFiles({ prefix: `backups/${String(req.params.id)}/storage/`, autoPaginate: true });
+        await Promise.all(archivedObjects.map((file) => file.delete({ ignoreNotFound: true }).catch(() => {})));
       }
       await ref.delete();
       res.json({ success: true });
