@@ -1424,12 +1424,27 @@ async function startServer() {
       }
     }
 
+    let storageBucketAccessible = false;
+    let storageBucketStatus: 'ok' | 'not_configured' | 'permission_denied' | 'error' = adminBucket ? 'error' : 'not_configured';
+    if (adminBucket) {
+      try {
+        await Promise.race([
+          adminBucket.getFiles({ maxResults: 1, autoPaginate: false }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('HEALTH_STORAGE_TIMEOUT')), 4000)),
+        ]);
+        storageBucketAccessible = true;
+        storageBucketStatus = 'ok';
+      } catch (storageError) {
+        storageBucketStatus = isPermissionDeniedError(storageError) ? 'permission_denied' : 'error';
+      }
+    }
+
     const slackUrl = process.env.SLACK_WEBHOOK_URL?.trim() || '';
     const waToken = process.env.WHATSAPP_TOKEN?.trim() || '';
     const waPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
 
     res.json({
-      status: 'ok',
+      status: adminFirestoreConnected ? 'ok' : 'degraded',
       product: 'ACE HRMS',
       company: 'ACE Web Experts',
       activeUrl: resolveCurrentAppUrl(req),
@@ -1446,6 +1461,9 @@ async function startServer() {
       adminFirestoreConnected,
       adminFirestoreStatus,
       adminFirestoreErrorCode,
+      storageBucketConfigured: Boolean(adminBucket),
+      storageBucketAccessible,
+      storageBucketStatus,
       optionalIntegrations: {
         customDomainConfigured: Boolean(process.env.CUSTOM_DOMAIN?.trim()),
         slackConfigured: slackUrl.startsWith('https://hooks.slack.com/'),
