@@ -640,7 +640,20 @@ async function startServer() {
     legacyHeaders: false,
     message: { error: 'Notification dispatch rate limit exceeded.' },
   });
-  app.use('/api/', apiLimiter);
+  // Monitoring agents share office/NAT IPs. Rate-limit them by authenticated UID,
+  // not by the office's single public IP, while keeping the general API IP limiter.
+  const monitoringUserLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => (req as AuthenticatedRequest).user?.uid || req.ip,
+    message: { error: 'Monitoring request rate limit exceeded for this account.' },
+  });
+  app.use('/api/', (req, res, next) => {
+    if (req.path.startsWith('/monitoring/')) return next();
+    return apiLimiter(req, res, next);
+  });
 
   // Security headers compatible with iframe preview and future custom domain deployments
   app.use((_req, res, next) => {
@@ -929,7 +942,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/consent', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/consent', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       if (req.body?.accepted !== true || req.body?.disclosureAccepted !== true) { res.status(400).json({ error: 'Explicit monitoring consent is required.' }); return; }
@@ -955,7 +968,7 @@ async function startServer() {
   });
 
 
-  app.post('/api/monitoring/consent/revoke', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/consent/revoke', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const employee = await loadActiveEmployee(req.user.uid, req.user.email);
@@ -977,7 +990,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/monitoring/state', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/monitoring/state', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user.uid;
@@ -1022,7 +1035,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/heartbeat', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/heartbeat', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user.uid;
@@ -1045,7 +1058,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/snapshot', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/snapshot', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user.uid;
@@ -1134,7 +1147,7 @@ async function startServer() {
 
   // Live preview is a short-lived, on-demand screenshot stream (not a hidden background recording).
   // Employees must accept the updated monitoring policy once; no per-session approval is requested.
-  app.post('/api/monitoring/live-view/start', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/live-view/start', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
@@ -1185,7 +1198,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/live-view/stop', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/live-view/stop', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = String(req.body?.uid || '').trim();
@@ -1219,7 +1232,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/monitoring/live-view/request', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/monitoring/live-view/request', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user!.uid;
@@ -1238,7 +1251,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/live-view/frame', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user!.uid;
@@ -1283,7 +1296,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/monitoring/live-view/frame', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = String(req.query.uid || '').trim();
@@ -1314,7 +1327,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/snapshot-url', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/snapshot-url', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const snapshotId = String(req.body?.snapshotId || '');
