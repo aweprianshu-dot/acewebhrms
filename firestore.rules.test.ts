@@ -11,6 +11,14 @@ const blueprintPath = path.resolve(process.cwd(), 'firebase-blueprint.json');
 
 const rulesContent = fs.readFileSync(rulesPath, 'utf8');
 const blueprint = JSON.parse(fs.readFileSync(blueprintPath, 'utf8'));
+const firebaseConfig = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase.json'), 'utf8'));
+const productionDatabaseId = 'ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192';
+const firestoreTargets = Array.isArray(firebaseConfig.firestore)
+  ? firebaseConfig.firestore.map((entry: { database?: string }) => entry.database)
+  : [];
+assert.ok(firestoreTargets.includes(productionDatabaseId), 'Production named Firestore database must deploy firestore.rules.');
+assert.ok(firebaseConfig.storage?.rules === 'storage.rules', 'Firebase Storage rules deployment target missing.');
+
 
 // 1. Verify every collection in firebase-blueprint.json has an explicit match block
 const collectionPaths = Object.keys(blueprint.firestore || {});
