@@ -200,13 +200,32 @@ function buildPolicyBalanceRecord(params: {
     casualUsed: 0,
     sickTotal: Math.max(0, Math.min(365, Number(params.policy.sickAnnual ?? 10))),
     sickUsed: 0,
-    paidTotal: Math.max(0, Math.min(365, Number(params.policy.paidAnnual ?? 15))),
+    paidTotal: 0,
     paidUsed: 0,
+    paidAccruedThroughMonth: 0,
     emergencyTotal: Math.max(0, Math.min(365, Number(params.policy.emergencyAnnual ?? 5))),
     emergencyUsed: 0,
     unpaidUsed: 0,
   };
 }
+
+function buildAccruedPolicyBalanceRecord(params: {
+  uid: string;
+  employeeId: string;
+  ownerRole: UserRole;
+  departmentId: string;
+  teamId: string;
+  teamLeadUid: string;
+  reportingManagerUid: string;
+  policy: LeavePolicySettings;
+  year: number;
+}): LeaveBalance {
+  const base = buildPolicyBalanceRecord(params);
+  const now = new Date();
+  const targetMonth = params.year < now.getFullYear() ? 12 : params.year > now.getFullYear() ? 1 : now.getMonth() + 1;
+  return accrueMonthlyPaidLeave(base, params.policy, params.year, targetMonth);
+}
+
 
 async function resolveLeaveApproverTargets(
   store: LeaveStoreAdapter,
@@ -462,7 +481,7 @@ export async function submitLeaveRequest(
     const balRaw = await tx.getDoc('leaveBalances', actor.uid);
     const liveBal: LeaveBalance = balRaw
       ? (balRaw as unknown as LeaveBalance)
-      : buildPolicyBalanceRecord({
+      : buildAccruedPolicyBalanceRecord({
           uid: actor.uid,
           employeeId: ctx.employee?.id || actor.uid,
           ownerRole: ctx.role,

@@ -213,9 +213,13 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   };
 
   const handleAvatarUpload = async (file: File) => {
+    if (!firebaseUser) {
+      setStatusMsg('Please sign in before uploading an avatar.');
+      return;
+    }
     setAvatarUploading(true);
     try {
-      const url = await uploadToStorage('avatars', file);
+      const url = await uploadToStorage(`avatars/${firebaseUser.uid}`, file);
       setAvatarUrl(url);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Avatar upload failed');
@@ -241,7 +245,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       : '';
 
     try {
-      const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`employee-documents/${employeeCode}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
+      const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`documents/${firebaseUser.uid}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
       if (editingEmp) {
         const batch = writeBatch(db);
         batch.update(doc(db, 'employees', editingEmp.id), {

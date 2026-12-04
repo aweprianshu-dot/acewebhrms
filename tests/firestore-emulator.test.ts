@@ -15,11 +15,13 @@ import {
   getDoc,
   getDocs,
   query,
+  or,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { ref, uploadBytes, getBytes } from 'firebase/storage';
 
 const PROJECT_ID = 'gen-lang-client-0209720424';
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
@@ -46,16 +48,10 @@ async function isFirestoreEmulatorRunning(host: string, port: number): Promise<b
     socket.once('timeout', () => done(false));
     socket.once('error', () => done(false));
   });
-  if (!hasSocket) return false;
-  try {
-    const res = await fetch(`http://${host}:${port}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
-      signal: AbortSignal.timeout(800),
-    });
-    const text = await res.text();
-    return res.status === 200 || text.includes('documents') || res.headers.get('content-type')?.includes('application/json') === true;
-  } catch {
-    return false;
-  }
+  // The emulator's REST API does not expose the /emulator/v1/... path used by
+  // the previous probe. A listening socket is the reliable readiness signal;
+  // initializeTestEnvironment below performs the actual protocol/rules handshake.
+  return hasSocket;
 }
 
 function makeAuthCtx(env: RulesTestEnvironment, uid: string, email: string) {
@@ -64,8 +60,17 @@ function makeAuthCtx(env: RulesTestEnvironment, uid: string, email: string) {
 
 test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)', async (t) => {
   const { host, port } = parseEmulatorHost();
-  const reachable = await isFirestoreEmulatorRunning(host, port);
+  // The emulator process can be announced by the CLI before its HTTP endpoint is ready.
+  // Retry briefly instead of silently skipping the security suite during normal CI startup.
+  let reachable = false;
+  for (let attempt = 0; attempt < 30 && !reachable; attempt += 1) {
+    reachable = await isFirestoreEmulatorRunning(host, port);
+    if (!reachable) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
   if (!reachable) {
+    if (process.env.CI === 'true') {
+      assert.fail(`Firestore emulator did not become ready at ${host}:${port} in CI.`);
+    }
     t.skip(`Firestore emulator not active at ${host}:${port} (Java JRE unavailable or emulator not started).`);
     return;
   }
@@ -78,6 +83,11 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
         host,
         port,
         rules: fs.readFileSync(RULES_PATH, 'utf8'),
+      },
+      storage: {
+        host: process.env.FIREBASE_STORAGE_EMULATOR_HOST?.split(':')[0] || '127.0.0.1',
+        port: Number(process.env.FIREBASE_STORAGE_EMULATOR_HOST?.split(':')[1]) || 9199,
+        rules: fs.readFileSync(path.resolve(process.cwd(), 'storage.rules'), 'utf8'),
       },
     });
   } catch (err) {
@@ -270,6 +280,34 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    await setDoc(doc(db, 'monitoringSnapshots', 'shot_team_a'), {
+      id: 'shot_team_a', uid: 'emp_a1', departmentId: 'dept_eng',
+      teamLeadUid: 'tl_a', reportingManagerUid: 'tl_a',
+    });
+    await setDoc(doc(db, 'monitoringSnapshots', 'shot_team_b'), {
+      id: 'shot_team_b', uid: 'emp_b1', departmentId: 'dept_eng',
+      teamLeadUid: 'tl_b', reportingManagerUid: 'tl_b',
+    });
+    await setDoc(doc(db, 'monitoringAgentStatus', 'emp_a1'), {
+      uid: 'emp_a1', departmentId: 'dept_eng', teamLeadUid: 'tl_a', reportingManagerUid: 'tl_a',
+    });
+    await setDoc(doc(db, 'monitoringAgentStatus', 'emp_b1'), {
+      uid: 'emp_b1', departmentId: 'dept_eng', teamLeadUid: 'tl_b', reportingManagerUid: 'tl_b',
+    });
+
+    await setDoc(doc(db, 'dailyWorkReports', 'wr_tl_self'), {
+      id: 'wr_tl_self', uid: 'tl_a', employeeName: 'Team Lead A', departmentId: 'dept_eng',
+      date: '2026-12-03', project: 'Management', description: 'Own report', minutes: 60,
+      status: 'done', blockers: '', tomorrow: '', reviewStatus: 'submitted',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'dailyWorkReports', 'wr_emp_a1'), {
+      id: 'wr_emp_a1', uid: 'emp_a1', employeeName: 'Emp A1', departmentId: 'dept_eng',
+      date: '2026-12-03', project: 'Engineering', description: 'Team report', minutes: 120,
+      status: 'done', blockers: '', tomorrow: '', reviewStatus: 'submitted',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
   });
 
   await t.test('Case 1 & 2: Employee cannot create own leaveBalances doc or arbitrary paidTotal: 999', async () => {
@@ -330,6 +368,57 @@ test('Firestore Emulator 15-case Security Suite (@firebase/rules-unit-testing)',
     await assertSucceeds(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_a1')));
     await assertSucceeds(getDoc(doc(tlADb, 'leaveBalances', 'emp_a1')));
     await assertFails(getDoc(doc(tlADb, 'leaveRequests', 'lr_emp_b1')));
+  });
+
+  await t.test('Managers cannot approve or reject their own daily work reports', async () => {
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
+    await assertFails(updateDoc(doc(tlADb, 'dailyWorkReports', 'wr_tl_self'), {
+      reviewStatus: 'approved', reviewerComment: '', updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(tlADb, 'dailyWorkReports', 'wr_emp_a1'), {
+      reviewStatus: 'approved', reviewerComment: '', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await t.test('Team Lead monitoring access is limited to assigned team', async () => {
+    const tlADb = makeAuthCtx(testEnv, 'tl_a', 'tla@ace.com').firestore();
+    await assertSucceeds(getDoc(doc(tlADb, 'monitoringSnapshots', 'shot_team_a')));
+    await assertFails(getDoc(doc(tlADb, 'monitoringSnapshots', 'shot_team_b')));
+    await assertSucceeds(getDoc(doc(tlADb, 'monitoringAgentStatus', 'emp_a1')));
+    await assertFails(getDoc(doc(tlADb, 'monitoringAgentStatus', 'emp_b1')));
+    const teamRows = await assertSucceeds(
+      getDocs(query(collection(tlADb, 'monitoringSnapshots'), where('teamLeadUid', '==', 'tl_a'))),
+    );
+    assert.deepEqual(teamRows.docs.map((row) => row.id), ['shot_team_a']);
+    const scopedRows = await assertSucceeds(
+      getDocs(query(collection(tlADb, 'monitoringSnapshots'), or(
+        where('teamLeadUid', '==', 'tl_a'),
+        where('reportingManagerUid', '==', 'tl_a'),
+      ))),
+    );
+    assert.deepEqual(scopedRows.docs.map((row) => row.id), ['shot_team_a']);
+  });
+
+  await t.test('Storage Emulator: employee files are UID-scoped and sensitive legacy paths are closed', async () => {
+    const empAStorage = makeAuthCtx(testEnv, 'emp_a1', 'empa1@ace.com').storage();
+    const empBStorage = makeAuthCtx(testEnv, 'emp_b1', 'empb1@ace.com').storage();
+    const hrStorage = makeAuthCtx(testEnv, 'hr1', 'hr@ace.com').storage();
+    const pdf = new Blob(['ACE HRMS test file'], { type: 'application/pdf' });
+
+    await assertSucceeds(uploadBytes(ref(empAStorage, 'leave_attachments/emp_a1/leave.pdf'), pdf));
+    await assertFails(uploadBytes(ref(empAStorage, 'leave_attachments/emp_b1/leave.pdf'), pdf));
+    await assertSucceeds(uploadBytes(ref(hrStorage, 'documents/hr1/employee.pdf'), pdf));
+    await assertFails(uploadBytes(ref(empAStorage, 'documents/hr1/employee.pdf'), pdf));
+    await assertSucceeds(uploadBytes(ref(hrStorage, 'resumes/hr1/candidate.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'resumes/candidate.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'offer_letters/e1/offer.pdf'), pdf));
+    await assertFails(uploadBytes(ref(hrStorage, 'documents/emp_a1/unsafe.bin'), new Blob(['executable'], { type: 'application/octet-stream' })));
+    await assertSucceeds(uploadBytes(ref(empAStorage, 'avatars/emp_a1/avatar.png'), new Blob(['image'], { type: 'image/png' })));
+    await assertFails(uploadBytes(ref(empAStorage, 'avatars/emp_b1/avatar.png'), new Blob(['image'], { type: 'image/png' })));
+    await assertFails(uploadBytes(ref(hrStorage, 'monitoring/emp_a1/screen.jpg'), new Blob(['image'], { type: 'image/jpeg' })));
+    const ownFile = await getBytes(ref(empAStorage, 'leave_attachments/emp_a1/leave.pdf'));
+    assert.ok(ownFile.byteLength > 0);
+    await assertFails(getBytes(ref(empBStorage, 'leave_attachments/emp_a1/leave.pdf')));
   });
 
   await t.test('Case 8: Department Manager reads own dept leave but denied unrelated dept leave', async () => {

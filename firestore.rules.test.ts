@@ -5,12 +5,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { RESTORABLE_COLLECTIONS } from './src/utils/backupUtils.ts';
 
 const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
 const blueprintPath = path.resolve(process.cwd(), 'firebase-blueprint.json');
 
 const rulesContent = fs.readFileSync(rulesPath, 'utf8');
 const blueprint = JSON.parse(fs.readFileSync(blueprintPath, 'utf8'));
+const firebaseConfig = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase.json'), 'utf8'));
+const productionDatabaseId = 'ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192';
+const firestoreTargets = Array.isArray(firebaseConfig.firestore)
+  ? firebaseConfig.firestore.map((entry: { database?: string }) => entry.database)
+  : [];
+assert.ok(firestoreTargets.includes(productionDatabaseId), 'Production named Firestore database must deploy firestore.rules.');
+assert.ok(firebaseConfig.storage?.rules === 'storage.rules', 'Firebase Storage rules deployment target missing.');
+
+
+// Payroll, uploaded operational records and monitoring metadata must be included in disaster-recovery snapshots.
+for (const collectionName of ['payrollRuns', 'payslips', 'expenseClaims', 'helpdeskTickets', 'monitoringConsents', 'monitoringAgentStatus', 'monitoringSnapshots', 'monitoringScreenshotBlobs']) {
+  assert.ok(RESTORABLE_COLLECTIONS.includes(collectionName as (typeof RESTORABLE_COLLECTIONS)[number]), `Backup allowlist missing ${collectionName}`);
+}
 
 // 1. Verify every collection in firebase-blueprint.json has an explicit match block
 const collectionPaths = Object.keys(blueprint.firestore || {});
@@ -133,6 +147,15 @@ assert.ok(
   'Self breakSessions end allowlist missing',
 );
 
+// 7b. Keep server-calculated shift metadata compatible with attendance validation.
+const attendanceValidator = rulesContent.match(/function isValidAttendanceRecord\(data\)\s*\{([\s\S]*?)\n\s{4}\}/);
+assert.ok(attendanceValidator, 'Attendance record validator missing');
+for (const field of ['overtimeMinutes', 'scheduledShiftMinutes', 'expectedShiftEndAt', 'isNightShift']) {
+  assert.ok(attendanceValidator[1].includes("'" + field + "'"), `Attendance validator must allow server shift field: ${field}`);
+}
+assert.ok(attendanceValidator[1].includes("data.isNightShift is bool"), 'Night-shift flag type validation missing');
+assert.ok(attendanceValidator[1].includes('data.overtimeMinutes >= 0'), 'Overtime minutes range validation missing');
+
 // 8. Verify Team Lead announcement scoping, Tasks timer/comment/attachment allowlist, and confirmed owner email
 assert.ok(
   rulesContent.includes("request.auth.token.email == 'awe.prianshu@gmail.com'"),
@@ -151,5 +174,9 @@ assert.ok(
     rulesContent.includes("'project'"),
   'Tasks rules must allow project, timer, comments, and attachments fields',
 );
+
+const monitoringRules = rulesContent.slice(rulesContent.indexOf('match /monitoringAgentStatus/'), rulesContent.indexOf('match /shiftTemplates/'));
+assert.ok(monitoringRules.includes('(isTeamLead() && (resource.data.teamLeadUid == request.auth.uid || resource.data.reportingManagerUid == request.auth.uid))'), 'Team Lead monitoring access must be limited to their assigned team');
+assert.ok(!monitoringRules.includes('(isDeptLeadOrManager() && resource.data.departmentId == myDepartmentId())'), 'Team Leads must not inherit department-wide monitoring access');
 
 console.log(`Security verification passed: ${collectionPaths.length} collections audited against hardened leave, announcement, task & access invariants.`);

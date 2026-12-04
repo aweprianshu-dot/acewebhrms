@@ -22,7 +22,7 @@ import {
   type BackupDocumentEntry,
   type StorageManifestItem,
 } from './src/utils/backupUtils.ts';
-import type { BackupConfigSettings, BackupFrequency } from './src/types/hrms.ts';
+import type { BackupConfigSettings, BackupFrequency, WorkPolicySettings } from './src/types/hrms.ts';
 import {
   HttpLeaveError,
   adjustLeaveBalance,
@@ -43,8 +43,9 @@ import {
   parseServiceAccountFromEnv,
   type ParsedServiceAccountResult,
 } from './src/server/firebaseAdminConfig.ts';
-import { resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
+import { calculateLateMinutesForShift, calculateOvertimeMinutes, getScheduleMetrics, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
 import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
+import { hasAllowedActiveRole } from './src/server/authorization.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -334,23 +335,31 @@ async function runAdminBackupJob(params: {
   const superAdmins = await resolveSuperAdminRecipients().catch(() => []);
   const intSnap = await adminDb.collection('settings').doc('integrations').get().catch(() => null);
   const emailEnabled = intSnap?.exists ? intSnap.data()?.emailEnabled !== false : true;
+  const createdStorageBackupPaths: string[] = [];
 
   try {
     const collections = await readCurrentCollectionsFromAdmin();
     let storageManifest: StorageManifestItem[] = [];
-    if (includeStorageManifest && adminBucket) {
-      try {
-        const [files] = await adminBucket.getFiles({ maxResults: 1000 });
-        storageManifest = files
-          .filter((f) => !f.name.startsWith('backups/'))
-          .map((f) => ({
-            path: f.name,
-            sizeBytes: Number(f.metadata?.size || 0),
-            contentType: String(f.metadata?.contentType || 'application/octet-stream'),
-            updatedAt: String(f.metadata?.updated || f.metadata?.timeCreated || ''),
-          }));
-      } catch {
-        storageManifest = [];
+    if (includeStorageManifest) {
+      if (!adminBucket) {
+        throw new Error('Firebase Storage backup is enabled but the Admin SDK Storage bucket is not configured. Configure the correct storage bucket before running a full backup.');
+      }
+      // Do not silently report a successful full backup when Storage inventory fails.
+      const [files] = await adminBucket.getFiles({ autoPaginate: true });
+      const sourceFiles = files.filter((f) => !f.name.startsWith('backups/'));
+      // Copy actual Storage object bytes into this backup's private prefix; a manifest alone is not a backup.
+      for (let index = 0; index < sourceFiles.length; index += 1) {
+        const source = sourceFiles[index]!;
+        const backupObjectPath = `backups/${backupId}/storage/${Buffer.from(source.name, 'utf8').toString('base64url')}`;
+        await source.copy(adminBucket.file(backupObjectPath));
+        createdStorageBackupPaths.push(backupObjectPath);
+        storageManifest.push({
+          path: source.name,
+          backupPath: backupObjectPath,
+          sizeBytes: Number(source.metadata?.size || 0),
+          contentType: String(source.metadata?.contentType || 'application/octet-stream'),
+          updatedAt: String(source.metadata?.updated || source.metadata?.timeCreated || ''),
+        });
       }
     }
 
@@ -366,17 +375,22 @@ async function runAdminBackupJob(params: {
 
     let storagePath = 'firestore-inline';
     if (adminBucket) {
+      const remotePath = `backups/${backupId}.json`;
       try {
-        const remotePath = `backups/${backupId}.json`;
         await adminBucket.file(remotePath).save(Buffer.from(built.rawJson, 'utf8'), {
           resumable: false,
           contentType: 'application/json',
           metadata: { metadata: { checksumSha256: built.checksumSha256, trigger: params.trigger } },
         });
         storagePath = remotePath;
-      } catch {
+      } catch (storageError) {
+        if (built.sizeBytes > 700_000) {
+          throw new Error(`Backup archive upload failed and the archive is too large for Firestore inline storage: ${storageError instanceof Error ? storageError.message : String(storageError)}`);
+        }
         storagePath = 'firestore-inline';
       }
+    } else if (built.sizeBytes > 700_000) {
+      throw new Error('Backup archive exceeds the safe Firestore inline size and no Firebase Storage bucket is configured.');
     }
 
     const nowIso = built.bundle.exportedAt;
@@ -429,8 +443,12 @@ async function runAdminBackupJob(params: {
     const prunedIds = selectBackupsToPrune(pruneInput, retentionDays, retentionMaxCount);
     for (const delId of prunedIds) {
       const targetDoc = historySnap.docs.find((d) => d.id === delId)?.data();
-      if (adminBucket && targetDoc?.storagePath && String(targetDoc.storagePath).startsWith('backups/')) {
-        await adminBucket.file(String(targetDoc.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+      if (adminBucket) {
+        if (targetDoc?.storagePath && String(targetDoc.storagePath).startsWith('backups/')) {
+          await adminBucket.file(String(targetDoc.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+        }
+        const [archivedObjects] = await adminBucket.getFiles({ prefix: `backups/${delId}/storage/`, autoPaginate: true });
+        await Promise.all(archivedObjects.map((file) => file.delete({ ignoreNotFound: true }).catch(() => {})));
       }
       await adminDb.collection('backupHistory').doc(delId).delete();
     }
@@ -461,6 +479,9 @@ async function runAdminBackupJob(params: {
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    if (adminBucket && createdStorageBackupPaths.length) {
+      await Promise.all(createdStorageBackupPaths.map((objectPath) => adminBucket.file(objectPath).delete({ ignoreNotFound: true }).catch(() => {})));
+    }
     if (!isPermissionDeniedError(err)) {
       await adminDb.collection('backupHistory').doc(backupId).set({
         id: backupId,
@@ -611,6 +632,9 @@ async function loadActiveEmployee(uid: string, email?: string) {
     employeeId: employee?.id || employeeSnap.docs[0]?.id || uid,
     employeeName: employee?.fullName || user.displayName || 'Employee',
     departmentId: employee?.departmentId || roleData?.departmentId || (isBootstrapOwner ? '__executive_private__' : 'unassigned'),
+    teamId: employee?.teamId || roleData?.teamId || '',
+    teamLeadUid: employee?.teamLeadUid || '',
+    reportingManagerUid: employee?.reportingManagerUid || '',
     timezone,
     countryCode: employee?.countryCode || 'IN',
     policy: { ...policy, workStartTime: employee?.shiftStartTime || policy.workStartTime, workEndTime: employee?.shiftEndTime || policy.workEndTime } as Record<string, any>,
@@ -636,7 +660,20 @@ async function startServer() {
     legacyHeaders: false,
     message: { error: 'Notification dispatch rate limit exceeded.' },
   });
-  app.use('/api/', apiLimiter);
+  // Monitoring agents share office/NAT IPs. Rate-limit them by authenticated UID,
+  // not by the office's single public IP, while keeping the general API IP limiter.
+  const monitoringUserLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => (req as AuthenticatedRequest).user?.uid || req.ip || 'unknown-ip',
+    message: { error: 'Monitoring request rate limit exceeded for this account.' },
+  });
+  app.use('/api/', (req, res, next) => {
+    if (req.path.startsWith('/monitoring/')) return next();
+    return apiLimiter(req, res, next);
+  });
 
   // Security headers compatible with iframe preview and future custom domain deployments
   app.use((_req, res, next) => {
@@ -657,8 +694,12 @@ async function startServer() {
       const body = z.object({ employeeId: z.string().min(1).max(128), birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')) }).safeParse(req.body);
       if (!body.success) { res.status(400).json({ error: 'Employee ID and valid birthday are required.' }); return; }
       const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
-      const actorRole = String(actorRoleSnap.data()?.role || (req.user.email === 'awe.prianshu@gmail.com' ? 'super_admin' : ''));
-      if (!['super_admin', 'hr_manager', 'team_lead'].includes(actorRole)) { res.status(403).json({ error: 'Only HR, Super Admin, or the employee Team Lead can update birthday details.' }); return; }
+      const actorRoleData = actorRoleSnap.data();
+      const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+      const actorRole = String(actorRoleData?.role || (isBootstrapOwner ? 'super_admin' : ''));
+      if (!hasAllowedActiveRole(actorRoleData, ['super_admin', 'hr_manager', 'team_lead'], isBootstrapOwner)) {
+        res.status(403).json({ error: 'An active HR, Super Admin, or Team Lead role is required to update birthday details.' }); return;
+      }
       const employeeRef = adminDb.collection('employees').doc(body.data.employeeId);
       const employeeSnap = await employeeRef.get();
       if (!employeeSnap.exists) { res.status(404).json({ error: 'Employee record not found.' }); return; }
@@ -749,13 +790,15 @@ async function startServer() {
       const now = new Date();
       const date = dateInTimezone(now, employee.timezone);
       const recordId = `${uid}_${date}`;
-      const localHour = Number(timeInTimezone(now, employee.timezone).slice(0, 2));
-      const isNightShift = localHour >= 18 || localHour < 6;
-      const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const startMinutes = minutesOfDay(employee.policy.workStartTime, 570);
+      const endMinutes = minutesOfDay(employee.policy.workEndTime, 1110);
+      const isNightShift = startMinutes >= 18 * 60 || startMinutes < 6 * 60 || endMinutes <= startMinutes;
+      const expectedShiftEndAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
       const graceMinutes = Number(employee.policy.graceMinutes ?? 15);
-      const currentMinutes = Number(timeInTimezone(now, employee.timezone).slice(0,2)) * 60 + Number(timeInTimezone(now, employee.timezone).slice(3,5));
-      const lateMinutes = isNightShift ? 0 : Math.max(0, currentMinutes - startMinutes - graceMinutes);
+      const scheduledShiftMinutes = getScheduleMetrics(employee.policy as WorkPolicySettings).netWorkingTargetMinutes;
+      const localTime = timeInTimezone(now, employee.timezone);
+      const currentMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
+      const lateMinutes = calculateLateMinutesForShift(currentMinutes, startMinutes, endMinutes, graceMinutes);
       const historySnap = lateMinutes > 0 ? await adminDb.collection('attendance').where('uid','==',uid).get() : null;
       const priorLateMarks = historySnap?.docs.filter((d) => {
         const record = d.data();
@@ -789,7 +832,7 @@ async function startServer() {
           lunchStartTime: '', lunchEndTime: '', actualLunchMinutes: 0, breakMinutes: 0, workingMinutes: 0,
           lateMinutes, latePenaltyDays, earlyDepartureMinutes: 0, officeTimezone: employee.timezone,
           status: attendanceStatus, isLate: lateMinutes > 0, isEarlyDeparture: false,
-          notes: attendanceNotes, isNightShift, expectedShiftEndAt, scheduledShiftMinutes: 480,
+          notes: attendanceNotes, isNightShift, expectedShiftEndAt, scheduledShiftMinutes,
           createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
         });
       });
@@ -853,12 +896,10 @@ async function startServer() {
         const elapsedMinutes = Math.max(0, Math.round((now.getTime() - checkIn.getTime()) / 60000));
         const breakMinutes = Math.min(elapsedMinutes, breakMinutesFromSessions + legacyLunch);
         const workingMinutes = Math.max(0, elapsedMinutes - breakMinutes);
-        const localTime = timeInTimezone(now, employee.timezone);
-        const outMinutes = Number(localTime.slice(0,2)) * 60 + Number(localTime.slice(3,5));
-        const expectedEndMs = record.isNightShift && record.expectedShiftEndAt ? new Date(String(record.expectedShiftEndAt)).getTime() : 0;
-        const earlyDepartureMinutes = expectedEndMs ? Math.max(0, Math.ceil((expectedEndMs - now.getTime()) / 60000)) : Math.max(0, endMinutes - outMinutes);
+        const scheduledShiftMinutes = Math.max(0, Number(record.scheduledShiftMinutes || getScheduleMetrics(employee.policy as WorkPolicySettings).netWorkingTargetMinutes));
+        const earlyDepartureMinutes = Math.max(0, scheduledShiftMinutes - workingMinutes);
         const isEarlyDeparture = earlyDepartureMinutes > 0;
-        const overtimeMinutes = record.isNightShift ? Math.max(0, elapsedMinutes - 480) : 0;
+        const overtimeMinutes = calculateOvertimeMinutes(workingMinutes, scheduledShiftMinutes);
         const status = confirmHalfDay ? 'half_day' : resolveCheckoutStatus({
           currentStatus: String(record.status || 'present'),
           workingMinutes,
@@ -921,7 +962,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/consent', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/consent', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       if (req.body?.accepted !== true || req.body?.disclosureAccepted !== true) { res.status(400).json({ error: 'Explicit monitoring consent is required.' }); return; }
@@ -947,7 +988,7 @@ async function startServer() {
   });
 
 
-  app.post('/api/monitoring/consent/revoke', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/consent/revoke', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const employee = await loadActiveEmployee(req.user.uid, req.user.email);
@@ -969,7 +1010,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/monitoring/state', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/monitoring/state', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user.uid;
@@ -1014,7 +1055,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/heartbeat', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/heartbeat', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user.uid;
@@ -1026,6 +1067,7 @@ async function startServer() {
       const id = uid;
       await adminDb.collection('monitoringAgentStatus').doc(id).set({
         uid, employeeName: employee.employeeName, departmentId: employee.departmentId,
+        teamId: employee.teamId, teamLeadUid: employee.teamLeadUid, reportingManagerUid: employee.reportingManagerUid,
         date, lastHeartbeat: now.toISOString(), agentVersion: String(req.body?.agentVersion || ''),
         state: String(req.body?.state || 'unknown'), updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
@@ -1036,7 +1078,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/snapshot', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/snapshot', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user.uid;
@@ -1097,6 +1139,7 @@ async function startServer() {
       }
       await adminDb.collection('monitoringSnapshots').doc(snapshotId).set({
         id: snapshotId, uid, employeeName: employee.employeeName, departmentId: employee.departmentId,
+        teamId: employee.teamId, teamLeadUid: employee.teamLeadUid, reportingManagerUid: employee.reportingManagerUid,
         date: shiftDate, capturedAt: now.toISOString(), timestampMs: now.getTime(),
         storagePath: storedInBucket ? storagePath : null,
         imageBackend: storedInBucket ? 'firebase-storage' : 'firestore-fallback',
@@ -1109,6 +1152,7 @@ async function startServer() {
       // Keep the live agent row useful even before an admin opens the screenshot gallery.
       await adminDb.collection('monitoringAgentStatus').doc(uid).set({
         uid, employeeName: employee.employeeName, departmentId: employee.departmentId,
+        teamId: employee.teamId, teamLeadUid: employee.teamLeadUid, reportingManagerUid: employee.reportingManagerUid,
         date, lastScreenshotAt: now.toISOString(), lastScreenshotId: snapshotId,
         lastHeartbeat: now.toISOString(), state: 'monitoring',
         updatedAt: FieldValue.serverTimestamp(),
@@ -1123,7 +1167,7 @@ async function startServer() {
 
   // Live preview is a short-lived, on-demand screenshot stream (not a hidden background recording).
   // Employees must accept the updated monitoring policy once; no per-session approval is requested.
-  app.post('/api/monitoring/live-view/start', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/live-view/start', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
@@ -1134,8 +1178,14 @@ async function startServer() {
       const targetUid = String(req.body?.uid || '').trim();
       if (!targetUid || targetUid.length > 128 || targetUid === req.user.uid) { res.status(400).json({ error: 'Select a valid employee.' }); return; }
       const target = await loadActiveEmployee(targetUid);
-      if (['dept_manager','team_lead'].includes(String(actorRole.role)) && actorRole.departmentId !== target.departmentId) {
+      if (actorRole.role === 'dept_manager' && actorRole.departmentId !== target.departmentId) {
         res.status(403).json({ error: 'Employee is outside your department scope.' }); return;
+      }
+      if (actorRole.role === 'team_lead' &&
+        target.teamLeadUid !== req.user.uid &&
+        target.reportingManagerUid !== req.user.uid &&
+        !(actorRole.teamId && target.teamId === actorRole.teamId)) {
+        res.status(403).json({ error: 'Employee is outside your assigned team scope.' }); return;
       }
       const [consentSnap, statusSnap] = await Promise.all([
         adminDb.collection('monitoringConsents').doc(targetUid).get(),
@@ -1151,6 +1201,7 @@ async function startServer() {
       const sessionRef = adminDb.collection('monitoringLiveSessions').doc(targetUid);
       await sessionRef.set({
         uid: targetUid, employeeName: target.employeeName, departmentId: target.departmentId,
+        teamId: target.teamId, teamLeadUid: target.teamLeadUid, reportingManagerUid: target.reportingManagerUid,
         active: true, requestedBy: req.user.uid, requestedByEmail: req.user.email || '',
         startedAt: new Date(now).toISOString(), expiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
         latestCapturedAt: null, updatedAt: FieldValue.serverTimestamp(),
@@ -1167,8 +1218,9 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/live-view/stop', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/live-view/stop', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = String(req.body?.uid || '').trim();
       const roleSnap = await adminDb.collection('roles').doc(req.user!.uid).get();
       const role = roleSnap.data();
@@ -1179,8 +1231,12 @@ async function startServer() {
       const current = await ref.get();
       if (!current.exists) { res.json({ success: true }); return; }
       const target = current.data()!;
-      if (['dept_manager','team_lead'].includes(String(role.role)) && role.departmentId !== target.departmentId) {
+      if (role.role === 'dept_manager' && role.departmentId !== target.departmentId) {
         res.status(403).json({ error: 'Employee is outside your department scope.' }); return;
+      }
+      if (role.role === 'team_lead' && target.teamLeadUid !== req.user!.uid &&
+        target.reportingManagerUid !== req.user!.uid && !(role.teamId && target.teamId === role.teamId)) {
+        res.status(403).json({ error: 'Employee is outside your assigned team scope.' }); return;
       }
       await ref.set({ active: false, stoppedAt: new Date().toISOString(), stoppedBy: req.user!.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await adminDb.collection('monitoringLiveFrames').doc(uid).delete().catch(() => {});
@@ -1196,8 +1252,9 @@ async function startServer() {
     }
   });
 
-  app.get('/api/monitoring/live-view/request', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/monitoring/live-view/request', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user!.uid;
       const [sessionSnap, consentSnap] = await Promise.all([
         adminDb.collection('monitoringLiveSessions').doc(uid).get(),
@@ -1214,8 +1271,9 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/live-view/frame', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user!.uid;
       const sessionRef = adminDb.collection('monitoringLiveSessions').doc(uid);
       const sessionSnap = await sessionRef.get();
@@ -1258,8 +1316,9 @@ async function startServer() {
     }
   });
 
-  app.get('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/monitoring/live-view/frame', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = String(req.query.uid || '').trim();
       const [roleSnap, sessionSnap] = await Promise.all([
         adminDb.collection('roles').doc(req.user!.uid).get(),
@@ -1267,9 +1326,14 @@ async function startServer() {
       ]);
       const role = roleSnap.data();
       const session = sessionSnap.data();
-      const allowed = roleSnap.exists && role?.status === 'active'
-        && ['super_admin','hr_manager'].includes(String(role?.role))
-        || roleSnap.exists && role?.status === 'active' && ['dept_manager','team_lead'].includes(String(role?.role)) && role?.departmentId === session?.departmentId;
+      const isActiveRole = roleSnap.exists && role?.status === 'active';
+      const allowed = isActiveRole && ['super_admin','hr_manager'].includes(String(role?.role))
+        || isActiveRole && role?.role === 'dept_manager' && role?.departmentId === session?.departmentId
+        || isActiveRole && role?.role === 'team_lead' && (
+          session?.teamLeadUid === req.user!.uid ||
+          session?.reportingManagerUid === req.user!.uid ||
+          Boolean(role?.teamId && session?.teamId === role.teamId)
+        );
       if (!allowed || !sessionSnap.exists || session?.active !== true || new Date(String(session.expiresAt || 0)).getTime() <= Date.now()) {
         res.status(403).json({ error: 'No active live preview or access denied.' }); return;
       }
@@ -1283,7 +1347,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/monitoring/snapshot-url', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/monitoring/snapshot-url', requireAuth, monitoringUserLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const snapshotId = String(req.body?.snapshotId || '');
@@ -1293,7 +1357,12 @@ async function startServer() {
       const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
       const role = roleSnap.data();
       const isManager = ['super_admin', 'hr_manager'].includes(String(role?.role))
-        || (['dept_manager', 'team_lead'].includes(String(role?.role)) && role?.departmentId === snapshot.departmentId)
+        || (role?.role === 'dept_manager' && role?.departmentId === snapshot.departmentId)
+        || (role?.role === 'team_lead' && (
+          snapshot.teamLeadUid === req.user.uid ||
+          snapshot.reportingManagerUid === req.user.uid ||
+          Boolean(role?.teamId && snapshot.teamId === role.teamId)
+        ))
         || snapshot.uid === req.user.uid;
       if (!role || role.status !== 'active' || !isManager) { res.status(403).json({ error: 'You are not allowed to view this employee screenshot.' }); return; }
       let url: string;
@@ -1317,6 +1386,30 @@ async function startServer() {
     } catch (error) {
       const iamBlocked = isPermissionDeniedError(error);
       res.status(iamBlocked ? 503 : 400).json({ error: error instanceof Error ? error.message : 'Unable to create screenshot URL.', iamBlocked });
+    }
+  });
+
+  // Readiness probe for hosting platforms: unlike /api/health (process liveness),
+  // this endpoint fails when the configured Firestore database is unavailable.
+  app.get('/api/ready', async (_req, res) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        adminDb.collection('settings').doc('company').get(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('FIRESTORE_READINESS_TIMEOUT')), 4000);
+        }),
+      ]);
+      res.json({ status: 'ready', firestoreConnected: true, timestamp: new Date().toISOString() });
+    } catch (error) {
+      res.status(503).json({
+        status: 'not_ready',
+        firestoreConnected: false,
+        reason: error instanceof Error ? error.message : 'Firestore unavailable',
+        timestamp: new Date().toISOString(),
+      });
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   });
 
@@ -1346,12 +1439,27 @@ async function startServer() {
       }
     }
 
+    let storageBucketAccessible = false;
+    let storageBucketStatus: 'ok' | 'not_configured' | 'permission_denied' | 'error' = adminBucket ? 'error' : 'not_configured';
+    if (adminBucket) {
+      try {
+        await Promise.race([
+          adminBucket.getFiles({ maxResults: 1, autoPaginate: false }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('HEALTH_STORAGE_TIMEOUT')), 4000)),
+        ]);
+        storageBucketAccessible = true;
+        storageBucketStatus = 'ok';
+      } catch (storageError) {
+        storageBucketStatus = isPermissionDeniedError(storageError) ? 'permission_denied' : 'error';
+      }
+    }
+
     const slackUrl = process.env.SLACK_WEBHOOK_URL?.trim() || '';
     const waToken = process.env.WHATSAPP_TOKEN?.trim() || '';
     const waPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
 
-    res.json({
-      status: 'ok',
+    res.status(adminFirestoreConnected ? 200 : 503).json({
+      status: adminFirestoreConnected ? 'ok' : 'degraded',
       product: 'ACE HRMS',
       company: 'ACE Web Experts',
       activeUrl: resolveCurrentAppUrl(req),
@@ -1368,6 +1476,9 @@ async function startServer() {
       adminFirestoreConnected,
       adminFirestoreStatus,
       adminFirestoreErrorCode,
+      storageBucketConfigured: Boolean(adminBucket),
+      storageBucketAccessible,
+      storageBucketStatus,
       optionalIntegrations: {
         customDomainConfigured: Boolean(process.env.CUSTOM_DOMAIN?.trim()),
         slackConfigured: slackUrl.startsWith('https://hooks.slack.com/'),
@@ -1887,8 +1998,9 @@ async function startServer() {
     }
     const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get().catch(() => null);
     const roleData = roleSnap?.data();
-    if (roleSnap?.exists && (roleData?.status !== 'active' || !['super_admin', 'hr_manager', 'dept_manager', 'team_lead'].includes(String(roleData?.role)))) {
-      res.status(403).json({ sent: false, error: 'Manager or HR role required to dispatch Slack alerts.' });
+    const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+    if (!hasAllowedActiveRole(roleData, ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'], isBootstrapOwner)) {
+      res.status(403).json({ sent: false, error: 'An active manager or HR role is required to dispatch Slack alerts.' });
       return;
     }
     const parsed = z.object({
@@ -1938,8 +2050,9 @@ async function startServer() {
     }
     const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get().catch(() => null);
     const roleData = roleSnap?.data();
-    if (roleSnap?.exists && (roleData?.status !== 'active' || !['super_admin', 'hr_manager', 'dept_manager', 'team_lead'].includes(String(roleData?.role)))) {
-      res.status(403).json({ sent: false, error: 'Manager or HR role required to dispatch WhatsApp alerts.' });
+    const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+    if (!hasAllowedActiveRole(roleData, ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'], isBootstrapOwner)) {
+      res.status(403).json({ sent: false, error: 'An active manager or HR role is required to dispatch WhatsApp alerts.' });
       return;
     }
     const parsed = z.object({
@@ -1996,6 +2109,14 @@ async function startServer() {
   app.post('/api/notifications/send-email', requireAuth, notifyLimiter, async (req: AuthenticatedRequest, res) => {
     if (!req.user?.emailVerified) {
       res.status(403).json({ delivered: false, error: 'Verified email required' });
+      return;
+    }
+
+    const emailRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get().catch(() => null);
+    const emailRoleData = emailRoleSnap?.data();
+    const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+    if (!hasAllowedActiveRole(emailRoleData, ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'], isBootstrapOwner)) {
+      res.status(403).json({ delivered: false, error: 'An active HRMS membership is required to send system email.' });
       return;
     }
 
@@ -2165,6 +2286,22 @@ async function startServer() {
         return;
       }
 
+      let restoredStorageFiles = 0;
+      if (validation.storageManifest.some((item) => item.backupPath)) {
+        if (!adminBucket) throw new Error('Backup contains archived Storage files, but the Admin SDK Storage bucket is not configured.');
+        for (const item of validation.storageManifest) {
+          if (!item.backupPath) continue;
+          if (!item.backupPath.startsWith('backups/') || !item.path || item.path.startsWith('backups/')) {
+            throw new Error('Backup contains an unsafe Storage restore path.');
+          }
+          if (body.backupId && !item.backupPath.startsWith(`backups/${body.backupId}/storage/`)) {
+            throw new Error('Storage object does not belong to the selected backup archive.');
+          }
+          await adminBucket.file(item.backupPath).copy(adminBucket.file(item.path));
+          restoredStorageFiles += 1;
+        }
+      }
+
       const allowedSet = new Set<string>(RESTORABLE_COLLECTIONS);
       let restoredDocs = 0;
       let batch = adminDb.batch();
@@ -2197,11 +2334,11 @@ async function startServer() {
         action: 'BACKUP_RESTORED',
         targetCollection: 'backupHistory',
         targetId: body.backupId || 'uploaded_file',
-        summary: `Restored ${restoredDocs} document(s) from verified backup (${validation.exportedAt}).`,
+        summary: `Restored ${restoredDocs} document(s) and ${restoredStorageFiles} Storage file(s) from verified backup (${validation.exportedAt}).`,
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      res.json({ success: true, restoredDocs });
+      res.json({ success: true, restoredDocs, restoredStorageFiles });
     } catch (err) {
       res.status(isPermissionDeniedError(err) ? 503 : 400).json({
         error: err instanceof Error ? err.message : 'Backup restore failed.',
@@ -2220,8 +2357,12 @@ async function startServer() {
         return;
       }
       const data = snap.data()!;
-      if (adminBucket && data.storagePath && String(data.storagePath).startsWith('backups/')) {
-        await adminBucket.file(String(data.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+      if (adminBucket) {
+        if (data.storagePath && String(data.storagePath).startsWith('backups/')) {
+          await adminBucket.file(String(data.storagePath)).delete({ ignoreNotFound: true }).catch(() => {});
+        }
+        const [archivedObjects] = await adminBucket.getFiles({ prefix: `backups/${String(req.params.id)}/storage/`, autoPaginate: true });
+        await Promise.all(archivedObjects.map((file) => file.delete({ ignoreNotFound: true }).catch(() => {})));
       }
       await ref.delete();
       res.json({ success: true });

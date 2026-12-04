@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { doc, writeBatch, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, runTransaction, setDoc, serverTimestamp } from 'firebase/firestore';
 import { Wallet, Play, Download, Edit3, Info, CheckCircle2, X, Eye, FileSpreadsheet, ArrowLeftRight } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -170,38 +170,65 @@ export const PayrollModule: React.FC = () => {
         }),
       });
 
+      if (calcResult.payslips.length > 499) {
+        throw new Error('This payroll contains more than 499 employees. It must be split into a separately designed multi-batch payroll workflow before processing.');
+      }
+
       const runId = `run_${selectedMonth.replace('-', '_')}`;
-      const batch = writeBatch(db);
+      const runRef = doc(db, 'payrollRuns', runId);
+      const payslipRefs = calcResult.payslips.map((ps) =>
+        doc(db, 'payslips', `ps_${selectedMonth.replace('-', '_')}_${ps.employeeId}`),
+      );
+      if (new Set(payslipRefs.map((ref) => ref.id)).size !== payslipRefs.length) {
+        throw new Error('Payroll calculation returned duplicate employee payslips. No records were written.');
+      }
 
-      batch.set(doc(db, 'payrollRuns', runId), {
-        id: runId,
-        month: selectedMonth,
-        currency: calcResult.currency,
-        status: 'processed',
-        totalGross: calcResult.totalGross,
-        totalDeductions: calcResult.totalDeductions,
-        totalNet: calcResult.totalNet,
-        employeeCount: calcResult.employeeCount,
-        processedByUid: firebaseUser.uid,
-        notes: 'Processed using configured ACE HRMS payroll rules (bank transfer handled externally).',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      // Atomically protect an issued payroll month and every payslip from accidental re-processing.
+      // The previous batch.set() silently replaced an existing run and its payslips.
+      await runTransaction(db, async (transaction) => {
+        const existingRun = await transaction.get(runRef);
+        if (existingRun.exists()) {
+          throw new Error(
+            `Payroll for ${selectedMonth} has already been created. Existing payroll was left unchanged.`,
+          );
+        }
 
-      for (const ps of calcResult.payslips) {
-        const psId = `ps_${selectedMonth.replace('-', '_')}_${ps.employeeId}`;
-        batch.set(doc(db, 'payslips', psId), {
-          ...ps,
-          id: psId,
-          runId,
-          status: 'issued',
-          paymentNote: 'Payslip issued per configured rules. Bank disbursement is recorded externally.',
+        const existingPayslips = await Promise.all(payslipRefs.map((payslipRef) => transaction.get(payslipRef)));
+        if (existingPayslips.some((payslip) => payslip.exists())) {
+          throw new Error(
+            `One or more payslips for ${selectedMonth} already exist. Existing payroll records were left unchanged.`,
+          );
+        }
+
+        transaction.set(runRef, {
+          id: runId,
+          month: selectedMonth,
+          currency: calcResult.currency,
+          status: 'processed',
+          totalGross: calcResult.totalGross,
+          totalDeductions: calcResult.totalDeductions,
+          totalNet: calcResult.totalNet,
+          employeeCount: calcResult.employeeCount,
+          processedByUid: firebaseUser.uid,
+          notes: 'Processed using configured ACE HRMS payroll rules (bank transfer handled externally).',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      }
 
-      await batch.commit();
+        for (let index = 0; index < calcResult.payslips.length; index += 1) {
+          const ps = calcResult.payslips[index];
+          const psId = payslipRefs[index].id;
+          transaction.set(payslipRefs[index], {
+            ...ps,
+            id: psId,
+            runId,
+            status: 'issued',
+            paymentNote: 'Payslip issued per configured rules. Bank disbursement is recorded externally.',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
 
       await writeAuditLog({
         actorUid: firebaseUser.uid,
@@ -630,7 +657,7 @@ export const PayrollModule: React.FC = () => {
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => generatePayslipPdf(ps, companySettings.companyName, companySettings.address)}
+                          onClick={() => { void generatePayslipPdf(ps, companySettings.companyName, companySettings.address).catch((error: unknown) => setErrMsg(error instanceof Error ? error.message : 'Payslip PDF download failed.')); }}
                           className="ace-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium"
                         >
                           <Download className="w-3 h-3" />

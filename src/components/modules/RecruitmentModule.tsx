@@ -113,7 +113,7 @@ export const RecruitmentModule: React.FC = () => {
   const handleResumeUpload = async (file: File) => {
     setUploadingResume(true);
     try {
-      const url = await uploadToStorage('resumes', file);
+      const url = await uploadToStorage(`resumes/${uid}`, file);
       setCandResumeUrl(url);
       setCandResumeName(file.name);
     } catch {

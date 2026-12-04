@@ -290,13 +290,13 @@ export function computeShiftWorkingStats(params: {
     : getOfficeNowParts(now, sched.officeTimezone).minutesSinceMidnight;
 
   const netWorkingSeconds = Math.max(0, elapsedTotalSeconds - lunchDeductedSeconds);
-  const targetSecs = record.isNightShift ? 8 * 60 * 60 : sched.netWorkingTargetMinutes * 60;
-  const expectedShiftEndMs = record.isNightShift && record.expectedShiftEndAt ? new Date(record.expectedShiftEndAt).getTime() : 0;
-  const remainingWorkingSeconds = record.isNightShift && expectedShiftEndMs
-    ? Math.max(0, Math.floor((expectedShiftEndMs - now.getTime()) / 1000))
-    : Math.max(0, targetSecs - netWorkingSeconds);
+  // All shifts are measured against net working time; recorded lunch is excluded.
+  // This prevents an overnight employee's countdown from consuming break time.
+  const targetMinutes = Math.max(0, Number(record.isNightShift ? record.scheduledShiftMinutes || sched.netWorkingTargetMinutes : sched.netWorkingTargetMinutes));
+  const targetSecs = targetMinutes * 60;
+  const remainingWorkingSeconds = Math.max(0, targetSecs - netWorkingSeconds);
   const progressPercent = targetSecs > 0
-    ? Math.min(100, Math.round(((record.isNightShift ? elapsedTotalSeconds : netWorkingSeconds) / targetSecs) * 100))
+    ? Math.min(100, Math.round((netWorkingSeconds / targetSecs) * 100))
     : 0;
 
   const lateMinutes =
@@ -353,3 +353,24 @@ export function resolveCheckoutStatus(params: {
 }
 
 
+
+
+/** Late arrival minutes for day and overnight schedules, including after-midnight clock-ins. */
+export function calculateLateMinutesForShift(
+  currentMinutes: number,
+  startMinutes: number,
+  endMinutes: number,
+  graceMinutes = 15,
+): number {
+  const current = Math.min(1439, Math.max(0, Math.floor(Number(currentMinutes) || 0)));
+  const start = Math.min(1439, Math.max(0, Math.floor(Number(startMinutes) || 0)));
+  const end = Math.min(1439, Math.max(0, Math.floor(Number(endMinutes) || 0)));
+  const grace = Math.max(0, Math.floor(Number(graceMinutes) || 0));
+  const normalizedCurrent = end <= start && current < end ? current + 1440 : current;
+  return Math.max(0, normalizedCurrent - start - grace);
+}
+
+/** Overtime is based on net working minutes, never elapsed time including breaks. */
+export function calculateOvertimeMinutes(workingMinutes: number, scheduledMinutes = 480): number {
+  return Math.max(0, Math.round(Number(workingMinutes || 0) - Math.max(0, Number(scheduledMinutes || 0))));
+}

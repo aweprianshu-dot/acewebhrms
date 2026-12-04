@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, or, query, where } from 'firebase/firestore';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { db } from '../../firebase';
@@ -59,16 +59,24 @@ export const ReportsModule: React.FC = () => {
 
   useEffect(() => {
     if (!canSeeMonitoring) return;
-    const isDeptScoped = effectiveRole === 'dept_manager' || effectiveRole === 'team_lead';
-    const q = isDeptScoped
-      ? query(collection(db, 'monitoringSnapshots'), where('departmentId', '==', deptId || '__unassigned_scope__'))
-      : collection(db, 'monitoringSnapshots');
+    const snapshots = collection(db, 'monitoringSnapshots');
+    const actorUid = firebaseUser?.uid || '';
+    // Team Leads must query only records explicitly assigned to their team;
+    // department-wide queries are broader than their Firestore authorization.
+    const q = effectiveRole === 'team_lead' && actorUid
+      ? query(snapshots, or(
+          where('teamLeadUid', '==', actorUid),
+          where('reportingManagerUid', '==', actorUid),
+        ))
+      : effectiveRole === 'dept_manager'
+        ? query(snapshots, where('departmentId', '==', deptId || '__unassigned_scope__'))
+        : snapshots;
     return onSnapshot(
       q,
       (snap) => setMonitoringSnaps(snap.docs.map((d) => ({ id: d.id, ...d.data() } as SnapshotSummary))),
       () => {}
     );
-  }, [canSeeMonitoring, effectiveRole, deptId]);
+  }, [canSeeMonitoring, effectiveRole, deptId, firebaseUser?.uid]);
 
   const reportData = useMemo(() => {
     const matchDept = (dId?: string) => deptFilter === 'all' || dId === deptFilter;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { X, Bell } from 'lucide-react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -10,25 +10,44 @@ import { AuthPortal } from './components/auth/AuthPortal';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import { NotificationsPanel } from './components/modules/NotificationsPanel';
-import { DashboardModule } from './components/modules/DashboardModule';
-import { SelfServiceModule } from './components/modules/SelfServiceModule';
-import { EmployeesModule } from './components/modules/EmployeesModule';
-import { AttendanceModule } from './components/modules/AttendanceModule';
-import { TasksModule } from './components/modules/TasksModule';
-import { LeaveModule } from './components/modules/LeaveModule';
-import { PayrollModule } from './components/modules/PayrollModule';
-import { RecruitmentModule } from './components/modules/RecruitmentModule';
-import { OnboardingModule } from './components/modules/OnboardingModule';
-import { OffboardingModule } from './components/modules/OffboardingModule';
-import { PerformanceModule } from './components/modules/PerformanceModule';
-import { AnnouncementsModule } from './components/modules/AnnouncementsModule';
-import { ReportsModule } from './components/modules/ReportsModule';
-import { SettingsModule } from './components/modules/SettingsModule';
-import { WorkHubModule } from './components/modules/WorkHubModule';
-import { AdvancedOperationsModule } from './components/modules/AdvancedOperationsModule';
-import { MonitoringModule } from './components/modules/MonitoringModule';
-import { OrgChartModule } from './components/modules/OrgChartModule';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import type { ActiveTab, DirectoryEntry, NotificationItem } from './types/hrms';
+
+const DashboardModule = lazy(() => import('./components/modules/DashboardModule').then((module) => ({ default: module.DashboardModule })));
+const SelfServiceModule = lazy(() => import('./components/modules/SelfServiceModule').then((module) => ({ default: module.SelfServiceModule })));
+const EmployeesModule = lazy(() => import('./components/modules/EmployeesModule').then((module) => ({ default: module.EmployeesModule })));
+const AttendanceModule = lazy(() => import('./components/modules/AttendanceModule').then((module) => ({ default: module.AttendanceModule })));
+const TasksModule = lazy(() => import('./components/modules/TasksModule').then((module) => ({ default: module.TasksModule })));
+const LeaveModule = lazy(() => import('./components/modules/LeaveModule').then((module) => ({ default: module.LeaveModule })));
+const PayrollModule = lazy(() => import('./components/modules/PayrollModule').then((module) => ({ default: module.PayrollModule })));
+const RecruitmentModule = lazy(() => import('./components/modules/RecruitmentModule').then((module) => ({ default: module.RecruitmentModule })));
+const OnboardingModule = lazy(() => import('./components/modules/OnboardingModule').then((module) => ({ default: module.OnboardingModule })));
+const OffboardingModule = lazy(() => import('./components/modules/OffboardingModule').then((module) => ({ default: module.OffboardingModule })));
+const PerformanceModule = lazy(() => import('./components/modules/PerformanceModule').then((module) => ({ default: module.PerformanceModule })));
+const AnnouncementsModule = lazy(() => import('./components/modules/AnnouncementsModule').then((module) => ({ default: module.AnnouncementsModule })));
+const ReportsModule = lazy(() => import('./components/modules/ReportsModule').then((module) => ({ default: module.ReportsModule })));
+const SettingsModule = lazy(() => import('./components/modules/SettingsModule').then((module) => ({ default: module.SettingsModule })));
+const WorkHubModule = lazy(() => import('./components/modules/WorkHubModule').then((module) => ({ default: module.WorkHubModule })));
+const AdvancedOperationsModule = lazy(() => import('./components/modules/AdvancedOperationsModule').then((module) => ({ default: module.AdvancedOperationsModule })));
+const MonitoringModule = lazy(() => import('./components/modules/MonitoringModule').then((module) => ({ default: module.MonitoringModule })));
+const OrgChartModule = lazy(() => import('./components/modules/OrgChartModule').then((module) => ({ default: module.OrgChartModule })));
 
 const WorkspaceShell: React.FC = () => {
   const {
@@ -263,7 +282,9 @@ const WorkspaceShell: React.FC = () => {
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
-          {renderModule()}
+          <Suspense fallback={<div className="min-h-[240px] flex items-center justify-center text-sm text-[#A1A9B8]">Loading module...</div>}>
+            {renderModule()}
+          </Suspense>
         </main>
       </div>
 

@@ -19,6 +19,7 @@ import {
   buildCancelledApprovedLeaveRefundPatch,
   detectTeamLeaveClashes,
   computeCarryForwardReset,
+  accrueMonthlyPaidLeave,
   comparePayrollRuns,
 } from '../src/utils/workflowUtils.ts';
 import {
@@ -26,6 +27,8 @@ import {
   computeProjectedFinishIso,
   isWeeklyOffDate,
   resolveCheckoutStatus,
+  calculateOvertimeMinutes,
+  calculateLateMinutesForShift,
 } from '../src/utils/attendanceUtils.ts';
 import { isMonitoringAgentOnline } from '../src/utils/monitoringUtils.ts';
 import { partitionOrgChartHierarchy } from '../src/utils/orgChartUtils.ts';
@@ -166,8 +169,36 @@ test('workflowUtils evaluates role approvals, leave clashes, carry-forward reset
   const nextBal = computeCarryForwardReset(balance, policy, 2027, true, 6);
   assert.equal(nextBal.year, 2027);
   assert.equal(nextBal.carriedForwardDays, 6); // unused paid was 10, capped at 6
-  assert.equal(nextBal.paidTotal, 24);
+  assert.equal(nextBal.paidTotal, 7); // 6 carried days + January's monthly credit
   assert.equal(nextBal.paidUsed, 0);
+
+  const legacyBalance: LeaveBalance = {
+    uid: 'legacy',
+    employeeId: 'legacy',
+    year: 2026,
+    casualTotal: 12,
+    casualUsed: 0,
+    sickTotal: 10,
+    sickUsed: 0,
+    paidTotal: 15,
+    paidUsed: 2,
+    emergencyTotal: 5,
+    emergencyUsed: 0,
+    unpaidUsed: 0,
+  };
+  const migratedLegacy = accrueMonthlyPaidLeave(legacyBalance, policy, 2026, 11);
+  assert.equal(migratedLegacy.paidTotal, 15, 'legacy quota is preserved without double-crediting prior months');
+  assert.equal(migratedLegacy.paidAccruedThroughMonth, 11);
+  const nextMonthLegacy = accrueMonthlyPaidLeave(migratedLegacy, policy, 2026, 12);
+  assert.equal(nextMonthLegacy.paidTotal, 16, 'only the next uncredited calendar month is added');
+
+  const freshBalance = accrueMonthlyPaidLeave({
+    uid: 'fresh', employeeId: 'fresh', year: 2026,
+    casualTotal: 12, casualUsed: 0, sickTotal: 10, sickUsed: 0,
+    paidTotal: 0, paidUsed: 0, paidAccruedThroughMonth: 0,
+    emergencyTotal: 5, emergencyUsed: 0, unpaidUsed: 0,
+  }, policy, 2026, 11);
+  assert.equal(freshBalance.paidTotal, 11, 'new balances accrue one day per calendar month');
 
   const prevRun: PayrollRun = {
     id: 'pr1',
@@ -241,6 +272,40 @@ test('attendanceUtils computes net working time, projected finish, and weekly of
   assert.ok(computeProjectedFinishIso({ record, now, policy }) !== null);
 });
 
+test('night shift countdown and early departure use net working time after lunch', () => {
+  const policy: WorkPolicySettings = {
+    id: 'workPolicy',
+    workStartTime: '22:00',
+    workEndTime: '06:00',
+    lunchStartTime: '02:00',
+    lunchEndTime: '02:45',
+    graceMinutes: 15,
+    breakMinutes: 45,
+    halfDayThresholdMinutes: 240,
+    officeTimezone: 'Asia/Kolkata',
+    weeklyOffs: [],
+  };
+  const record: AttendanceRecord = {
+    id: 'night_2026-12-03', uid: 'night', employeeId: 'night_emp',
+    employeeName: 'Night Employee', departmentId: 'dept_ops', date: '2026-12-03',
+    checkInTime: '2026-12-03T16:30:00.000Z',
+    lunchStartTime: '2026-12-03T20:30:00.000Z',
+    lunchEndTime: '2026-12-03T21:15:00.000Z',
+    actualLunchMinutes: 45, workingMinutes: 0, breakMinutes: 45,
+    scheduledShiftMinutes: 435, isNightShift: true,
+    expectedShiftEndAt: '2026-12-04T00:30:00.000Z',
+    status: 'present', isLate: false, isEarlyDeparture: false,
+  };
+  const stats = computeShiftWorkingStats({
+    record,
+    now: new Date('2026-12-03T23:30:00.000Z'),
+    policy,
+  });
+  assert.equal(stats.netWorkingSeconds, 6.25 * 60 * 60);
+  assert.equal(stats.remainingWorkingSeconds, 60 * 60);
+  assert.equal(stats.progressPercent, 86);
+});
+
 test('buildXlsxBuffer creates a valid XLSX zip archive buffer', async () => {
   const buf = await buildXlsxBuffer([
     {
@@ -263,7 +328,7 @@ test('backupUtils verifies SHA-256 integrity, detects tampering, and normalizes 
       employees: [{ __docId: 'emp_1', data: { id: 'emp_1', fullName: 'Alice', status: 'active' } }],
     },
     storageManifest: [
-      { path: 'documents/u1/id.pdf', sizeBytes: 2048, contentType: 'application/pdf', updatedAt: '2026-11-23T00:00:00.000Z' },
+      { path: 'documents/u1/id.pdf', backupPath: 'backups/bkp_test/storage/ZG9jdW1lbnRzL3UxL2lkLnBkZg', sizeBytes: 2048, contentType: 'application/pdf', updatedAt: '2026-11-23T00:00:00.000Z' },
     ],
     trigger: 'manual',
     frequency: 'daily',
@@ -280,6 +345,7 @@ test('backupUtils verifies SHA-256 integrity, detects tampering, and normalizes 
   assert.equal(verified.valid, true);
   assert.equal(verified.checksumVerified, true);
   assert.equal(verified.storageFileCount, 1);
+  assert.equal(verified.storageManifest[0]?.backupPath, 'backups/bkp_test/storage/ZG9jdW1lbnRzL3UxL2lkLnBkZg');
 
   // Tamper with employee status -> SHA-256 check MUST fail
   const tamperedJson = built.rawJson.replace('"active"', '"inactive"');
@@ -748,6 +814,19 @@ test('leave visibility and governance enforce Team Lead isolation, Super Admin p
 
   const shortPatch = buildApprovedLeaveBalancePatch(bal, { leaveType: 'short', dayPart: 'short', daysCount: 0.25 });
   assert.deepEqual(shortPatch, {});
+});
+
+test('night-shift overtime excludes recorded breaks', () => {
+  assert.equal(calculateOvertimeMinutes(480, 480), 0);
+  assert.equal(calculateOvertimeMinutes(525, 480), 45);
+  assert.equal(calculateOvertimeMinutes(450, 480), 0);
+});
+
+test('calculateLateMinutesForShift handles day, overnight and after-midnight shifts', () => {
+  assert.equal(calculateLateMinutesForShift(9 * 60 + 20, 9 * 60, 18 * 60, 15), 5);
+  assert.equal(calculateLateMinutesForShift(8 * 60 + 50, 9 * 60, 18 * 60, 15), 0);
+  assert.equal(calculateLateMinutesForShift(22 * 60 + 30, 22 * 60, 6 * 60, 15), 15);
+  assert.equal(calculateLateMinutesForShift(30, 22 * 60, 6 * 60, 15), 135);
 });
 
 test('resolveCheckoutStatus preserves late and half_day penalty statuses on early checkout', () => {

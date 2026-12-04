@@ -596,7 +596,7 @@ export function computeCarryForwardReset(
     casualUsed: 0,
     sickTotal: policy.sickAnnual,
     sickUsed: 0,
-    paidTotal: carryDays + Math.max(0, Number(policy.paidAnnual ?? 12)) / 12,
+    paidTotal: carryDays + 1,
     paidUsed: 0,
     paidAccruedThroughMonth: 1,
     emergencyTotal: policy.emergencyAnnual,
@@ -651,28 +651,40 @@ export function accrueMonthlyPaidLeave(
   targetMonth: number,
 ): LeaveBalance {
   const month = Math.max(1, Math.min(12, Math.floor(targetMonth)));
-  // Company rule: exactly one paid leave is earned per calendar month, regardless of legacy policy values.
+  // ACE policy: one paid leave day is credited for each calendar month.
   const monthlyCredit = 1;
   const carryLimit = Math.max(0, Number(policy.maxCarryForwardPaid ?? 10));
   const carryEnabled = policy.carryForwardEnabled !== false;
+  const previousYear = Number(balance.year || targetYear) < targetYear;
   let carry = Math.max(0, Number(balance.carriedForwardDays || 0));
   let paidUsed = Math.max(0, Number(balance.paidUsed || 0));
   let casualUsed = Math.max(0, Number(balance.casualUsed || 0));
   let sickUsed = Math.max(0, Number(balance.sickUsed || 0));
   let emergencyUsed = Math.max(0, Number(balance.emergencyUsed || 0));
   let unpaidUsed = Math.max(0, Number(balance.unpaidUsed || 0));
-  let legacyUnused = 0;
-  if (Number(balance.year || targetYear) < targetYear) {
-    const unused = Math.max(0, Number(balance.paidTotal || 0) - paidUsed);
+  let paidTotal = Math.max(0, Number(balance.paidTotal || 0));
+  let accruedThroughMonth = Number(balance.paidAccruedThroughMonth);
+
+  if (previousYear) {
+    const unused = Math.max(0, paidTotal - paidUsed);
     carry = carryEnabled ? Math.min(unused, carryLimit) : 0;
-    paidUsed = 0; casualUsed = 0; sickUsed = 0; emergencyUsed = 0; unpaidUsed = 0;
-  } else if (balance.paidAccruedThroughMonth === undefined) {
-    // Preserve the unused legacy annual allotment during the one-time migration.
-    legacyUnused = Math.max(0, Number(balance.paidTotal || 0) - paidUsed);
+    paidUsed = 0;
+    casualUsed = 0;
+    sickUsed = 0;
+    emergencyUsed = 0;
+    unpaidUsed = 0;
+    paidTotal = carry;
+    accruedThroughMonth = 0;
+  } else if (!Number.isFinite(accruedThroughMonth)) {
+    // One-time legacy migration: preserve the employee's existing entitlement.
+    // Start monthly credits from the current month to avoid granting the past months twice.
+    accruedThroughMonth = month;
   }
-  carry += legacyUnused;
-  const earned = carry + monthlyCredit * month;
-  const total = Math.max(paidUsed, earned);
+
+  const previousAccruedMonth = Math.max(0, Math.min(12, Math.floor(accruedThroughMonth)));
+  const monthsToCredit = Math.max(0, month - previousAccruedMonth);
+  paidTotal += monthlyCredit * monthsToCredit;
+
   return {
     ...balance,
     year: targetYear,
@@ -680,7 +692,7 @@ export function accrueMonthlyPaidLeave(
     casualUsed,
     sickTotal: Math.max(0, Number(policy.sickAnnual ?? 10)),
     sickUsed,
-    paidTotal: total,
+    paidTotal: Math.max(paidUsed, paidTotal),
     paidUsed,
     emergencyTotal: Math.max(0, Number(policy.emergencyAnnual ?? 5)),
     emergencyUsed,

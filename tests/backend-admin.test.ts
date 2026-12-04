@@ -1,7 +1,18 @@
+test('privileged API authorization fails closed for missing and inactive roles', () => {
+  const managers = ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'];
+  assert.equal(hasAllowedActiveRole(undefined, managers), false);
+  assert.equal(hasAllowedActiveRole(null, managers), false);
+  assert.equal(hasAllowedActiveRole({ role: 'super_admin', status: 'inactive' }, managers), false);
+  assert.equal(hasAllowedActiveRole({ role: 'employee', status: 'active' }, managers), false);
+  assert.equal(hasAllowedActiveRole({ role: 'team_lead', status: 'active' }, managers), true);
+  assert.equal(hasAllowedActiveRole(undefined, managers, true), true);
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { parseServiceAccountFromEnv } from '../src/server/firebaseAdminConfig.ts';
+import { hasAllowedActiveRole } from '../src/server/authorization.ts';
 
 const EXPECTED_PROJECT_ID = 'gen-lang-client-0209720424';
 
@@ -106,6 +117,10 @@ test('Live Express backend API connectivity, optional integrations, and attendan
   assert.equal(health.firestoreDatabaseId, 'ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192');
   assert.equal(typeof health.serviceAccountConfigured, 'boolean');
   assert.equal(typeof health.adminFirestoreConnected, 'boolean');
+  assert.equal(health.status, health.adminFirestoreConnected ? 'ok' : 'degraded');
+  assert.equal(typeof health.storageBucketConfigured, 'boolean');
+  assert.equal(typeof health.storageBucketAccessible, 'boolean');
+  assert.ok(['ok', 'not_configured', 'permission_denied', 'error'].includes(String(health.storageBucketStatus)));
 
   const timeRes = await fetch('http://127.0.0.1:3000/api/time');
   assert.equal(timeRes.status, 200);
@@ -124,6 +139,11 @@ test('Live Express backend API connectivity, optional integrations, and attendan
     { method: 'POST', path: '/api/attendance/break-start' },
     { method: 'POST', path: '/api/attendance/break-end' },
     { method: 'POST', path: '/api/holidays/select-optional' },
+    { method: 'POST', path: '/api/payroll/calculate' },
+    { method: 'GET', path: '/api/backups/list' },
+    { method: 'POST', path: '/api/backups/run' },
+    { method: 'POST', path: '/api/backups/restore/preview' },
+    { method: 'POST', path: '/api/backups/restore/apply' },
   ];
 
   for (const route of protectedRoutes) {
