@@ -339,20 +339,20 @@ async function runAdminBackupJob(params: {
   try {
     const collections = await readCurrentCollectionsFromAdmin();
     let storageManifest: StorageManifestItem[] = [];
-    if (includeStorageManifest && adminBucket) {
-      try {
-        const [files] = await adminBucket.getFiles({ maxResults: 1000 });
-        storageManifest = files
-          .filter((f) => !f.name.startsWith('backups/'))
-          .map((f) => ({
-            path: f.name,
-            sizeBytes: Number(f.metadata?.size || 0),
-            contentType: String(f.metadata?.contentType || 'application/octet-stream'),
-            updatedAt: String(f.metadata?.updated || f.metadata?.timeCreated || ''),
-          }));
-      } catch {
-        storageManifest = [];
+    if (includeStorageManifest) {
+      if (!adminBucket) {
+        throw new Error('Firebase Storage backup is enabled but the Admin SDK Storage bucket is not configured. Configure the correct storage bucket before running a full backup.');
       }
+      // Do not silently report a successful full backup when Storage inventory fails.
+      const [files] = await adminBucket.getFiles({ autoPaginate: true });
+      storageManifest = files
+        .filter((f) => !f.name.startsWith('backups/'))
+        .map((f) => ({
+          path: f.name,
+          sizeBytes: Number(f.metadata?.size || 0),
+          contentType: String(f.metadata?.contentType || 'application/octet-stream'),
+          updatedAt: String(f.metadata?.updated || f.metadata?.timeCreated || ''),
+        }));
     }
 
     const built = await buildBackupBundle({
@@ -367,17 +367,22 @@ async function runAdminBackupJob(params: {
 
     let storagePath = 'firestore-inline';
     if (adminBucket) {
+      const remotePath = `backups/${backupId}.json`;
       try {
-        const remotePath = `backups/${backupId}.json`;
         await adminBucket.file(remotePath).save(Buffer.from(built.rawJson, 'utf8'), {
           resumable: false,
           contentType: 'application/json',
           metadata: { metadata: { checksumSha256: built.checksumSha256, trigger: params.trigger } },
         });
         storagePath = remotePath;
-      } catch {
+      } catch (storageError) {
+        if (built.sizeBytes > 700_000) {
+          throw new Error(`Backup archive upload failed and the archive is too large for Firestore inline storage: ${storageError instanceof Error ? storageError.message : String(storageError)}`);
+        }
         storagePath = 'firestore-inline';
       }
+    } else if (built.sizeBytes > 700_000) {
+      throw new Error('Backup archive exceeds the safe Firestore inline size and no Firebase Storage bucket is configured.');
     }
 
     const nowIso = built.bundle.exportedAt;
