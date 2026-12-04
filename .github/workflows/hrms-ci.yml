@@ -34,32 +34,16 @@ jobs:
         run: bun run build
       - name: Firestore rules static verification
         run: bunx tsx firestore.rules.test.ts
-      - name: Start local Express API for integration tests
-        run: |
-          bun run dev > /tmp/ace-hrms-server.log 2>&1 &
-          echo $! > /tmp/ace-hrms-server.pid
-          for attempt in $(seq 1 30); do
-            if curl --silent --fail http://127.0.0.1:3000/api/time > /dev/null; then
-              exit 0
-            fi
-            sleep 2
-          done
-          cat /tmp/ace-hrms-server.log
-          exit 1
       - name: HRMS, leave, backend and Firestore emulator tests
         run: |
-          npx --yes firebase-tools@14.22.0 emulators:exec --only firestore,storage --project gen-lang-client-0209720424 "bunx tsx --test tests/hrms.test.ts tests/desktop-agent.test.ts tests/leave-security.test.ts tests/backend-admin.test.ts tests/firestore-emulator.test.ts" || {
+          npx --yes firebase-tools@14.22.0 emulators:exec --only firestore,storage --project gen-lang-client-0209720424 "bun run dev > /tmp/ace-hrms-server.log 2>&1 & SERVER_PID=\$!; trap 'kill \$SERVER_PID 2>/dev/null || true' EXIT; for attempt in \$(seq 1 30); do if curl --silent http://127.0.0.1:3000/api/time > /dev/null; then break; fi; sleep 2; done; curl --silent --fail http://127.0.0.1:3000/api/time > /dev/null || { cat /tmp/ace-hrms-server.log; exit 1; }; bunx tsx --test tests/hrms.test.ts tests/desktop-agent.test.ts tests/leave-security.test.ts tests/backend-admin.test.ts tests/firestore-emulator.test.ts" || {
+            echo "---- Express API debug log ----"
+            cat /tmp/ace-hrms-server.log 2>/dev/null || true
             echo "---- Firestore emulator debug log ----"
             cat firestore-debug.log 2>/dev/null || true
             echo "---- Firebase CLI debug log ----"
             cat firebase-debug.log 2>/dev/null || true
             exit 1
           }
-      - name: Stop local Express API
-        if: always()
-        run: |
-          if [ -f /tmp/ace-hrms-server.pid ]; then
-            kill "$(cat /tmp/ace-hrms-server.pid)" 2>/dev/null || true
-          fi
       - name: Desktop agent syntax checks
         run: node --check desktop-agent/main.cjs && node --check desktop-agent/preload.cjs && node --check desktop-agent/agent-core.cjs
