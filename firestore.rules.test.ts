@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { RESTORABLE_COLLECTIONS } from './src/utils/backupUtils.ts';
 
 const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
 const blueprintPath = path.resolve(process.cwd(), 'firebase-blueprint.json');
@@ -19,6 +20,11 @@ const firestoreTargets = Array.isArray(firebaseConfig.firestore)
 assert.ok(firestoreTargets.includes(productionDatabaseId), 'Production named Firestore database must deploy firestore.rules.');
 assert.ok(firebaseConfig.storage?.rules === 'storage.rules', 'Firebase Storage rules deployment target missing.');
 
+
+// Payroll, uploaded operational records and monitoring metadata must be included in disaster-recovery snapshots.
+for (const collectionName of ['payrollRuns', 'payslips', 'expenses', 'tickets', 'assets', 'monitoringConsents', 'monitoringAgentStatus', 'monitoringSnapshots', 'monitoringScreenshotBlobs']) {
+  assert.ok(RESTORABLE_COLLECTIONS.includes(collectionName as (typeof RESTORABLE_COLLECTIONS)[number]), `Backup allowlist missing ${collectionName}`);
+}
 
 // 1. Verify every collection in firebase-blueprint.json has an explicit match block
 const collectionPaths = Object.keys(blueprint.firestore || {});
