@@ -1443,7 +1443,7 @@ async function startServer() {
     const waToken = process.env.WHATSAPP_TOKEN?.trim() || '';
     const waPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
 
-    res.json({
+    res.status(adminFirestoreConnected ? 200 : 503).json({
       status: adminFirestoreConnected ? 'ok' : 'degraded',
       product: 'ACE HRMS',
       company: 'ACE Web Experts',
