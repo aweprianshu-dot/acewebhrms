@@ -328,7 +328,7 @@ test('backupUtils verifies SHA-256 integrity, detects tampering, and normalizes 
       employees: [{ __docId: 'emp_1', data: { id: 'emp_1', fullName: 'Alice', status: 'active' } }],
     },
     storageManifest: [
-      { path: 'documents/u1/id.pdf', sizeBytes: 2048, contentType: 'application/pdf', updatedAt: '2026-11-23T00:00:00.000Z' },
+      { path: 'documents/u1/id.pdf', backupPath: 'backups/bkp_test/storage/ZG9jdW1lbnRzL3UxL2lkLnBkZg', sizeBytes: 2048, contentType: 'application/pdf', updatedAt: '2026-11-23T00:00:00.000Z' },
     ],
     trigger: 'manual',
     frequency: 'daily',
@@ -345,6 +345,7 @@ test('backupUtils verifies SHA-256 integrity, detects tampering, and normalizes 
   assert.equal(verified.valid, true);
   assert.equal(verified.checksumVerified, true);
   assert.equal(verified.storageFileCount, 1);
+  assert.equal(verified.storageManifest[0]?.backupPath, 'backups/bkp_test/storage/ZG9jdW1lbnRzL3UxL2lkLnBkZg');
 
   // Tamper with employee status -> SHA-256 check MUST fail
   const tamperedJson = built.rawJson.replace('"active"', '"inactive"');
