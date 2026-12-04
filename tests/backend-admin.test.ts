@@ -1,7 +1,18 @@
+test('privileged API authorization fails closed for missing and inactive roles', () => {
+  const managers = ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'];
+  assert.equal(hasAllowedActiveRole(undefined, managers), false);
+  assert.equal(hasAllowedActiveRole(null, managers), false);
+  assert.equal(hasAllowedActiveRole({ role: 'super_admin', status: 'inactive' }, managers), false);
+  assert.equal(hasAllowedActiveRole({ role: 'employee', status: 'active' }, managers), false);
+  assert.equal(hasAllowedActiveRole({ role: 'team_lead', status: 'active' }, managers), true);
+  assert.equal(hasAllowedActiveRole(undefined, managers, true), true);
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { parseServiceAccountFromEnv } from '../src/server/firebaseAdminConfig.ts';
+import { hasAllowedActiveRole } from '../src/server/authorization.ts';
 
 const EXPECTED_PROJECT_ID = 'gen-lang-client-0209720424';
 
