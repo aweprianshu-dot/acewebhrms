@@ -261,22 +261,27 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
   // account while employee profiles have loaded, fall back to profiles so KPIs and
   // employee analytics do not incorrectly show zero employees.
   const effectiveDirectory = useMemo(() => {
-    if (directory.length > 0 || employees.length === 0) return directory;
-    return employees
-      .filter((employee) => Boolean(employee.fullName?.trim()))
-      .map((employee) => ({
-        id: employee.id,
-        uid: employee.uid,
-        employeeCode: employee.employeeCode || employee.id,
-        fullName: employee.fullName,
-        avatarUrl: employee.avatarUrl,
-        departmentId: employee.departmentId || '',
-        departmentName: employee.departmentName || 'Unassigned',
-        designation: employee.designation || '',
-        joiningDate: employee.joiningDate || '',
-        birthMonthDay: employee.birthDate?.slice(5, 10) || undefined,
-        status: employee.status,
-      }));
+    const profilesByKey = new Map<string, (typeof employees)[number]>();
+    employees.forEach((employee) => {
+      if (employee.uid) profilesByKey.set(employee.uid, employee);
+      profilesByKey.set(employee.id, employee);
+    });
+    const profileToDirectory = (employee: (typeof employees)[number]) => ({
+      id: employee.id, uid: employee.uid, employeeCode: employee.employeeCode || employee.id,
+      fullName: employee.fullName, avatarUrl: employee.avatarUrl,
+      departmentId: employee.departmentId || '', departmentName: employee.departmentName || 'Unassigned',
+      designation: employee.designation || '', joiningDate: employee.joiningDate || '',
+      birthMonthDay: employee.birthDate?.slice(5, 10) || undefined,
+      birthdayOptOut: employee.birthdayOptOut, status: employee.status,
+    });
+    if (directory.length === 0) return employees.filter((e) => Boolean(e.fullName?.trim())).map(profileToDirectory);
+    return directory.map((entry) => {
+      const profile = profilesByKey.get(entry.uid || entry.id) || profilesByKey.get(entry.id);
+      if (!profile) return entry;
+      return { ...entry, joiningDate: entry.joiningDate || profile.joiningDate || '',
+        birthMonthDay: entry.birthMonthDay || profile.birthDate?.slice(5, 10) || undefined,
+        birthdayOptOut: entry.birthdayOptOut ?? profile.birthdayOptOut };
+    });
   }, [directory, employees]);
 
   // Scoped datasets based on selected department filter
@@ -599,51 +604,49 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
     return series.slice(-12);
   }, [filteredDirectory]);
 
-  // 8. Birthdays & Work Anniversaries (30d, filtered by department)
+  // 8. Birthdays & Work Anniversaries (next 365 days, filtered by department)
   const upcomingEvents = useMemo(() => {
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const birthdays: { name: string; dept: string; date: string; diffDays: number }[] = [];
     const anniversaries: { name: string; dept: string; years: number; date: string; diffDays: number }[] = [];
-
+    const daysUntil = (candidate: Date) => Math.round((candidate.getTime() - startOfToday.getTime()) / 86400000);
+    const validDate = (year: number, month: number, day: number) => {
+      const date = new Date(year, month - 1, day);
+      return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
+    };
     filteredDirectory.forEach((d) => {
-      if (d.birthMonthDay && d.birthMonthDay.length === 5) {
+      if (!d.birthdayOptOut && d.birthMonthDay) {
         const [mm, dd] = d.birthMonthDay.split('-').map(Number);
         if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-          const candidate = new Date(now.getFullYear(), mm - 1, dd);
-          if (candidate < startOfToday) {
-            candidate.setFullYear(now.getFullYear() + 1);
+          let candidate = validDate(now.getFullYear(), mm, dd);
+          if (!candidate && mm === 2 && dd === 29) candidate = validDate(now.getFullYear(), 2, 28);
+          if (candidate && candidate < startOfToday) {
+            const nextYear = now.getFullYear() + 1;
+            candidate = validDate(nextYear, mm, dd) || (mm === 2 && dd === 29 ? validDate(nextYear, 2, 28) : null);
           }
-          const diffDays = Math.round((candidate.getTime() - startOfToday.getTime()) / 86400000);
-          if (diffDays >= 0 && diffDays <= 30) {
-            birthdays.push({ name: d.fullName, dept: d.departmentName, date: d.birthMonthDay, diffDays });
+          if (candidate) {
+            const diffDays = daysUntil(candidate);
+            if (diffDays >= 0 && diffDays <= 365) birthdays.push({ name: d.fullName, dept: d.departmentName, date: d.birthMonthDay, diffDays });
           }
         }
       }
-      if (d.joiningDate && d.joiningDate.length === 10) {
+      if (d.joiningDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(d.joiningDate)) {
         const [yy, mm, dd] = d.joiningDate.split('-').map(Number);
-        const candidate = new Date(now.getFullYear(), mm - 1, dd);
-        if (candidate < startOfToday) {
-          candidate.setFullYear(now.getFullYear() + 1);
+        let candidate = validDate(now.getFullYear(), mm, dd);
+        if (!candidate && mm === 2 && dd === 29) candidate = validDate(now.getFullYear(), 2, 28);
+        if (candidate && candidate < startOfToday) {
+          const nextYear = now.getFullYear() + 1;
+          candidate = validDate(nextYear, mm, dd) || (mm === 2 && dd === 29 ? validDate(nextYear, 2, 28) : null);
         }
-        const years = candidate.getFullYear() - yy;
-        if (years > 0) {
-          const diffDays = Math.round((candidate.getTime() - startOfToday.getTime()) / 86400000);
-          if (diffDays >= 0 && diffDays <= 30) {
-            anniversaries.push({
-              name: d.fullName,
-              dept: d.departmentName,
-              years,
-              date: d.joiningDate.slice(5),
-              diffDays,
-            });
-          }
+        if (candidate) {
+          const years = candidate.getFullYear() - yy;
+          const diffDays = daysUntil(candidate);
+          if (years > 0 && diffDays >= 0 && diffDays <= 365) anniversaries.push({ name: d.fullName, dept: d.departmentName, years, date: d.joiningDate.slice(5), diffDays });
         }
       }
     });
-
     birthdays.sort((a, b) => a.diffDays - b.diffDays);
     anniversaries.sort((a, b) => a.diffDays - b.diffDays);
-
     return { birthdays, anniversaries };
   }, [filteredDirectory, now]);
 
@@ -1824,7 +1827,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ onNavigate }) 
               <h2 className="font-display text-sm font-semibold text-[#FFFFFF]">
                 Upcoming Birthdays
               </h2>
-              <p className="text-[11px] text-[#A1A1AA] mt-0.5">Next 30 days</p>
+              <p className="text-[11px] text-[#A1A1AA] mt-0.5">Next 12 months</p>
             </div>
             <span className="w-8 h-8 rounded-xl bg-[#FF4634]/10 border border-[#FF4634]/20 flex items-center justify-center text-[#FF6A33]">
               <Cake className="w-4 h-4" />
