@@ -137,7 +137,7 @@ assert.ok(
 const attendanceValidator = rulesContent.match(/function isValidAttendanceRecord\(data\)\s*\{([\s\S]*?)\n\s{4}\}/);
 assert.ok(attendanceValidator, 'Attendance record validator missing');
 for (const field of ['overtimeMinutes', 'scheduledShiftMinutes', 'expectedShiftEndAt', 'isNightShift']) {
-  assert.ok(attendanceValidator[1].includes(`'\u0024{field}'`), `Attendance validator must allow server shift field: ${field}`);
+  assert.ok(attendanceValidator[1].includes("'" + field + "'"), `Attendance validator must allow server shift field: ${field}`);
 }
 assert.ok(attendanceValidator[1].includes("data.isNightShift is bool"), 'Night-shift flag type validation missing');
 assert.ok(attendanceValidator[1].includes('data.overtimeMinutes >= 0'), 'Overtime minutes range validation missing');
