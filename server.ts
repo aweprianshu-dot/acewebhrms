@@ -45,6 +45,7 @@ import {
 } from './src/server/firebaseAdminConfig.ts';
 import { calculateLateMinutesForShift, calculateOvertimeMinutes, getScheduleMetrics, resolveCheckoutStatus } from './src/utils/attendanceUtils.ts';
 import { accrueMonthlyPaidLeave } from './src/utils/workflowUtils.ts';
+import { hasAllowedActiveRole } from './src/server/authorization.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -660,8 +661,12 @@ async function startServer() {
       const body = z.object({ employeeId: z.string().min(1).max(128), birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')) }).safeParse(req.body);
       if (!body.success) { res.status(400).json({ error: 'Employee ID and valid birthday are required.' }); return; }
       const actorRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get();
-      const actorRole = String(actorRoleSnap.data()?.role || (req.user.email === 'awe.prianshu@gmail.com' ? 'super_admin' : ''));
-      if (!['super_admin', 'hr_manager', 'team_lead'].includes(actorRole)) { res.status(403).json({ error: 'Only HR, Super Admin, or the employee Team Lead can update birthday details.' }); return; }
+      const actorRoleData = actorRoleSnap.data();
+      const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+      const actorRole = String(actorRoleData?.role || (isBootstrapOwner ? 'super_admin' : ''));
+      if (!hasAllowedActiveRole(actorRoleData, ['super_admin', 'hr_manager', 'team_lead'], isBootstrapOwner)) {
+        res.status(403).json({ error: 'An active HR, Super Admin, or Team Lead role is required to update birthday details.' }); return;
+      }
       const employeeRef = adminDb.collection('employees').doc(body.data.employeeId);
       const employeeSnap = await employeeRef.get();
       if (!employeeSnap.exists) { res.status(404).json({ error: 'Employee record not found.' }); return; }
@@ -1938,8 +1943,9 @@ async function startServer() {
     }
     const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get().catch(() => null);
     const roleData = roleSnap?.data();
-    if (roleSnap?.exists && (roleData?.status !== 'active' || !['super_admin', 'hr_manager', 'dept_manager', 'team_lead'].includes(String(roleData?.role)))) {
-      res.status(403).json({ sent: false, error: 'Manager or HR role required to dispatch Slack alerts.' });
+    const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+    if (!hasAllowedActiveRole(roleData, ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'], isBootstrapOwner)) {
+      res.status(403).json({ sent: false, error: 'An active manager or HR role is required to dispatch Slack alerts.' });
       return;
     }
     const parsed = z.object({
@@ -1989,8 +1995,9 @@ async function startServer() {
     }
     const roleSnap = await adminDb.collection('roles').doc(req.user.uid).get().catch(() => null);
     const roleData = roleSnap?.data();
-    if (roleSnap?.exists && (roleData?.status !== 'active' || !['super_admin', 'hr_manager', 'dept_manager', 'team_lead'].includes(String(roleData?.role)))) {
-      res.status(403).json({ sent: false, error: 'Manager or HR role required to dispatch WhatsApp alerts.' });
+    const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+    if (!hasAllowedActiveRole(roleData, ['super_admin', 'hr_manager', 'dept_manager', 'team_lead'], isBootstrapOwner)) {
+      res.status(403).json({ sent: false, error: 'An active manager or HR role is required to dispatch WhatsApp alerts.' });
       return;
     }
     const parsed = z.object({
@@ -2047,6 +2054,14 @@ async function startServer() {
   app.post('/api/notifications/send-email', requireAuth, notifyLimiter, async (req: AuthenticatedRequest, res) => {
     if (!req.user?.emailVerified) {
       res.status(403).json({ delivered: false, error: 'Verified email required' });
+      return;
+    }
+
+    const emailRoleSnap = await adminDb.collection('roles').doc(req.user.uid).get().catch(() => null);
+    const emailRoleData = emailRoleSnap?.data();
+    const isBootstrapOwner = req.user.email === 'awe.prianshu@gmail.com';
+    if (!hasAllowedActiveRole(emailRoleData, ['super_admin', 'hr_manager', 'dept_manager', 'team_lead', 'employee'], isBootstrapOwner)) {
+      res.status(403).json({ delivered: false, error: 'An active HRMS membership is required to send system email.' });
       return;
     }
 
