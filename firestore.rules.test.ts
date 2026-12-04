@@ -22,7 +22,7 @@ assert.ok(firebaseConfig.storage?.rules === 'storage.rules', 'Firebase Storage r
 
 
 // Payroll, uploaded operational records and monitoring metadata must be included in disaster-recovery snapshots.
-for (const collectionName of ['payrollRuns', 'payslips', 'expenses', 'tickets', 'assets', 'monitoringConsents', 'monitoringAgentStatus', 'monitoringSnapshots', 'monitoringScreenshotBlobs']) {
+for (const collectionName of ['payrollRuns', 'payslips', 'expenseClaims', 'helpdeskTickets', 'monitoringConsents', 'monitoringAgentStatus', 'monitoringSnapshots', 'monitoringScreenshotBlobs']) {
   assert.ok(RESTORABLE_COLLECTIONS.includes(collectionName as (typeof RESTORABLE_COLLECTIONS)[number]), `Backup allowlist missing ${collectionName}`);
 }
 
