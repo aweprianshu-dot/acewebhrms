@@ -335,6 +335,7 @@ async function runAdminBackupJob(params: {
   const superAdmins = await resolveSuperAdminRecipients().catch(() => []);
   const intSnap = await adminDb.collection('settings').doc('integrations').get().catch(() => null);
   const emailEnabled = intSnap?.exists ? intSnap.data()?.emailEnabled !== false : true;
+  const createdStorageBackupPaths: string[] = [];
 
   try {
     const collections = await readCurrentCollectionsFromAdmin();
@@ -345,14 +346,21 @@ async function runAdminBackupJob(params: {
       }
       // Do not silently report a successful full backup when Storage inventory fails.
       const [files] = await adminBucket.getFiles({ autoPaginate: true });
-      storageManifest = files
-        .filter((f) => !f.name.startsWith('backups/'))
-        .map((f) => ({
-          path: f.name,
-          sizeBytes: Number(f.metadata?.size || 0),
-          contentType: String(f.metadata?.contentType || 'application/octet-stream'),
-          updatedAt: String(f.metadata?.updated || f.metadata?.timeCreated || ''),
-        }));
+      const sourceFiles = files.filter((f) => !f.name.startsWith('backups/'));
+      // Copy actual Storage object bytes into this backup's private prefix; a manifest alone is not a backup.
+      for (let index = 0; index < sourceFiles.length; index += 1) {
+        const source = sourceFiles[index]!;
+        const backupObjectPath = `backups/${backupId}/storage/${Buffer.from(source.name, 'utf8').toString('base64url')}`;
+        await source.copy(adminBucket.file(backupObjectPath));
+        createdStorageBackupPaths.push(backupObjectPath);
+        storageManifest.push({
+          path: source.name,
+          backupPath: backupObjectPath,
+          sizeBytes: Number(source.metadata?.size || 0),
+          contentType: String(source.metadata?.contentType || 'application/octet-stream'),
+          updatedAt: String(source.metadata?.updated || source.metadata?.timeCreated || ''),
+        });
+      }
     }
 
     const built = await buildBackupBundle({
@@ -467,6 +475,9 @@ async function runAdminBackupJob(params: {
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    if (adminBucket && createdStorageBackupPaths.length) {
+      await Promise.all(createdStorageBackupPaths.map((objectPath) => adminBucket.file(objectPath).delete({ ignoreNotFound: true }).catch(() => {})));
+    }
     if (!isPermissionDeniedError(err)) {
       await adminDb.collection('backupHistory').doc(backupId).set({
         id: backupId,
