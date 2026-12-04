@@ -56,6 +56,14 @@ Before production restore is certified:
 The application already contains client-side TOTP enrollment/challenge code. Project-level TOTP MFA is an Identity Platform configuration, not something a successful Vite build or Firestore emulator test can enable.
 
 Enable TOTP MFA for project `gen-lang-client-0209720424` using the Google Cloud Identity Platform project configuration / Admin SDK project config manager. The service account needs permission to update Identity Platform project configuration. Use the official Google documentation and verify the project-level MFA configuration after the change:
+
+A guarded helper script is now included. After setting the Render/local environment to the correct project and providing an Admin service account with Identity Platform project-config update permission, run:
+
+```bash
+ENABLE_TOTP_MFA_CONFIRM=ENABLE_TOTP_MFA npm run enable:totp-mfa
+```
+
+The script refuses to run for a different Firebase project or without the explicit confirmation variable. It does not enroll individual employees; each account still needs its own authenticator enrollment.
 - https://cloud.google.com/identity-platform/docs/admin/enabling-totp-mfa
 - https://firebase.google.com/docs/auth/web/totp-mfa
 
