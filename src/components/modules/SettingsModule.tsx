@@ -924,7 +924,7 @@ export const SettingsModule: React.FC = () => {
     setBackupErrorMsg('');
     setBackupStatusMsg('');
     try {
-      const res = await apiRequest<{ success: boolean; restoredDocs: number }>('/api/backups/restore/apply', {
+      const res = await apiRequest<{ success: boolean; restoredDocs: number; restoredStorageFiles?: number }>('/api/backups/restore/apply', {
         method: 'POST',
         body: JSON.stringify({
           backupId: restoreBackupId,
@@ -932,9 +932,9 @@ export const SettingsModule: React.FC = () => {
           confirmPhrase: restoreConfirmText,
         }),
       });
-      setBackupStatusMsg(`Restore completed cleanly on server: ${res.restoredDocs} document(s) restored.`);
+      setBackupStatusMsg(`Restore completed: ${res.restoredDocs} Firestore document(s) and ${res.restoredStorageFiles || 0} Storage file(s) restored.`);
       setRestoreConfirmText('');
-      flash(`Restored ${res.restoredDocs} document(s) from verified backup.`);
+      flash(`Restored ${res.restoredDocs} document(s) and ${res.restoredStorageFiles || 0} Storage file(s) from verified backup.`);
     } catch (err) {
       const isIamBlocked = err instanceof ApiError && (err.iamBlocked || err.status === 503);
       if (!isIamBlocked) {
