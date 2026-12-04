@@ -114,12 +114,31 @@
 
 ---
 
-## 6. Automated Verification Log (Latest Run)
+## 6. Automated Verification Log
 
-- `npx eslint firestore.rules` -> **PASSED** (0 errors, 0 warnings)
-- `npx tsx firestore.rules.test.ts` -> **PASSED** (`Security verification passed: 62 collections audited against hardened leave, team announcement, task, & WorkFlow OS access invariants.`)
-- `DeployRules` RPC -> **SUCCEEDED** (deployed `firestore.rules` to `gen-lang-client-0209720424`)
-- `npx tsx --test tests/hrms.test.ts tests/desktop-agent.test.ts tests/leave-security.test.ts tests/firestore-emulator.test.ts` -> **PASSED** (`31 passed, 0 failed`; `1 skipped` in `tests/firestore-emulator.test.ts` because Java JRE is unavailable in this sandbox)
-- `npx tsx --test tests/backend-admin.test.ts` -> **PASSED** (`2 passed, 0 failed`, including live Express HTTP connectivity & service-account tests)
-- `node --check desktop-agent/main.cjs desktop-agent/preload.cjs desktop-agent/agent-core.cjs` -> **PASSED**
-- Live HTTP checks on `http://127.0.0.1:3000`: `/api/health` (`200 OK`, `adminFirestoreConnected: true`, `projectIdConsistent: true`), `/api/time` (`200 OK`), `/api/system/deployment-info` (`401` JSON), `/api/leaves/apply` (`401` JSON), `/api/attendance/check-in` (`401` JSON), `/api/nonexistent` (`404` JSON) -> **PASSED** (zero `502` responses)
+### Latest branch CI verification — 4 December 2026
+
+- Branch: `fix/production-stability-dec-2026`
+- Verified commit: `193472ad954eb0a1040fdf64d1497e80c5bbddb7`
+- GitHub Actions run: `47290350339` — **SUCCESS**
+- TypeScript checks: **PASSED**
+- Vite production build: **PASSED**
+- Firestore static policy verification: **PASSED** — 54 collection paths audited
+- HRMS, backend, leave and Firestore/Storage emulator suite: **48 passed, 0 failed, 0 skipped**
+- Desktop agent syntax checks: **PASSED**
+
+### Additional hardening included in this branch
+
+- Privileged Slack/WhatsApp and birthday APIs now fail closed for missing/inactive role records.
+- System email API requires an active HRMS membership (or the explicitly bootstrapped owner).
+- All live-monitoring session actions require a verified email.
+- Monitoring agent traffic is rate-limited by authenticated UID rather than the shared office/NAT IP; general API traffic retains the IP-level limiter.
+- Attendance Firestore validation now accepts and validates server-generated overtime/night-shift metadata.
+- The static verifier asserts that `firebase.json` deploys Firestore rules to the configured production named database and includes Storage rules.
+
+### What this CI result does not prove
+
+- This CI run uses local emulators and does **not** prove that the current Render service has the correct environment variables, Firebase Admin service-account permissions, live Storage access, or successful SMTP delivery.
+- A production browser test of payroll processing, payslip downloads, leave/attendance workflows, monitoring screenshot retrieval, and backup/restore is still required.
+- The existing feature status table above remains authoritative for capabilities marked **IMPLEMENTED BUT NOT TESTED**, **PARTIALLY IMPLEMENTED**, or **BLOCKED BY EXTERNAL CONFIGURATION**. In particular, Identity Platform MFA configuration and a full live payroll run are not certified by this CI run.
+- This branch is separate from `main`; no production deployment is implied by a passing CI run.
