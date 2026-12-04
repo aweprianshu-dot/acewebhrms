@@ -50,7 +50,7 @@
 | Requirement | Category | Verification Evidence & Notes |
 |---|---|---|
 | Scheduled automatic Firestore backups (`hourly` / `daily` / `weekly`, daily default) | **IMPLEMENTED AND TESTED** | `isBackupDue()` verified in `tests/hrms.test.ts`; `server.ts` `backupSchedulerTimer` connected to live Firestore via verified `FIREBASE_SERVICE_ACCOUNT` |
-| Firebase Storage backup strategy (`backups/{id}.json` + `storageManifest` + locked `storage.rules`) | **IMPLEMENTED BUT NOT TESTED** | `storage.rules` denies public access to `/backups/**` and `/monitoring/**`; `server.ts` uploads backup JSON & indexes Storage files in `storageManifest` (pending live Storage upload verification in production browser/API flow) |
+| Firebase Storage backup strategy (actual object copies under `backups/{id}/storage/` + checksummed manifest + locked `storage.rules`) | **IMPLEMENTED BUT NOT TESTED** | `server.ts` copies Storage object bytes into a per-backup prefix, restores them to original paths, and removes archive copies on retention/manual deletion; emulator/build CI passes, but a disposable-project object restore and production bucket IAM test are still required |
 | Configurable frequency, backup history & timestamps | **IMPLEMENTED AND TESTED** | `settings/backupConfig`, `/backupHistory/{backupId}` in `firestore.rules`, History table in `SettingsModule.tsx` |
 | Success & failure notifications (In-app + SMTP) | **IMPLEMENTED BUT NOT TESTED** | `server.ts` & `SettingsModule.tsx` notify Super Admins when `notifyOnSuccess`/`notifyOnFailure` is enabled (`smtpConfigured: true` verified via `/api/health`) |
 | Retention & automatic old-backup cleanup | **IMPLEMENTED AND TESTED** | `selectBackupsToPrune()` tested in `tests/hrms.test.ts` (enforces `retentionDays` & `retentionMaxCount`, always preserves sole newest success) |
@@ -107,7 +107,7 @@
 | TOTP MFA / 2FA (QR Code + Secret Copy + Challenge + Unenroll) | **BLOCKED BY EXTERNAL CONFIGURATION** | `SelfServiceModule.tsx` & `AuthContext.tsx` complete; requires Identity Platform Multi-Factor Auth enabled in Firebase Console (`gen-lang-client-0209720424`) |
 | Outbound Notifications & SMTP Email Delivery | **IMPLEMENTED BUT NOT TESTED** | `smtpConfigured: true` verified via `/api/health`; live email trigger awaits browser test in Settings |
 | WFH, Overtime, Comp-Off, Shifts/Roster, Project Timesheets & Profitability | **IMPLEMENTED BUT NOT TESTED** | `AdvancedOperationsModule`, `AttendanceModule`, `firestore.rules` |
-| Payroll Dry-Run, Month Reconciliation, Payslip PDFs | **PARTIALLY IMPLEMENTED** | `comparePayrollRuns()` tested in `tests/hrms.test.ts`; `/api/payroll/calculate` role-gated & connected to Admin SDK, awaiting live browser payroll run |
+| Payroll Dry-Run, Month Reconciliation, Payslip PDFs | **PARTIALLY IMPLEMENTED** | `comparePayrollRuns()` tested; `/api/payroll/calculate` role-gated; duplicate-month transaction protection and PDF download error reporting are implemented; awaiting isolated payroll run + payslip verification |
 | Helpdesk Tickets, Asset Return Condition, Expense UTR Reconciliation, Cycles/360°/Polls | **IMPLEMENTED BUT NOT TESTED** | `AdvancedOperationsModule`, `PerformanceModule`, `firestore.rules` |
 | Slack Webhook, WhatsApp Cloud API & Custom Domain | **BLOCKED BY EXTERNAL CONFIGURATION** | Optional integrations intentionally unconfigured (`slackConfigured: false`, `whatsappConfigured: false`, `customDomainConfigured: false`) |
 | Native Mobile App (iOS/Android) | **NOT IMPLEMENTED** | Out of web SPA scope; responsive mobile/tablet web viewport implemented |
@@ -119,8 +119,8 @@
 ### Latest branch CI verification — 4 December 2026
 
 - Branch: `fix/production-stability-dec-2026`
-- Verified commit: `193472ad954eb0a1040fdf64d1497e80c5bbddb7`
-- GitHub Actions run: `47290350339` — **SUCCESS**
+- Verified commit: `3f2b1e43307cd228cb8cd775402ec122ab12de25`
+- GitHub Actions run: `47292248963` — **SUCCESS**
 - TypeScript checks: **PASSED**
 - Vite production build: **PASSED**
 - Firestore static policy verification: **PASSED** — 54 collection paths audited
@@ -139,6 +139,7 @@
 ### What this CI result does not prove
 
 - This CI run uses local emulators and does **not** prove that the current Render service has the correct environment variables, Firebase Admin service-account permissions, live Storage access, or successful SMTP delivery.
-- A production browser test of payroll processing, payslip downloads, leave/attendance workflows, monitoring screenshot retrieval, and backup/restore is still required.
+- A production browser test of payroll processing, payslip downloads, leave/attendance workflows, monitoring screenshot retrieval, and backup/restore is still required. Storage object archive/restore code is present but must be tested against a disposable bucket before production certification.
 - The existing feature status table above remains authoritative for capabilities marked **IMPLEMENTED BUT NOT TESTED**, **PARTIALLY IMPLEMENTED**, or **BLOCKED BY EXTERNAL CONFIGURATION**. In particular, Identity Platform MFA configuration and a full live payroll run are not certified by this CI run.
+- A guarded `npm run enable:totp-mfa` script is provided. It requires explicit confirmation and a service account with Identity Platform project-config permissions; the project-level setting has **not** been enabled by CI.
 - This branch is separate from `main`; no production deployment is implied by a passing CI run.
