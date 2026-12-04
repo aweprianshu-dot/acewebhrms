@@ -1187,6 +1187,7 @@ async function startServer() {
 
   app.post('/api/monitoring/live-view/stop', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = String(req.body?.uid || '').trim();
       const roleSnap = await adminDb.collection('roles').doc(req.user!.uid).get();
       const role = roleSnap.data();
@@ -1220,6 +1221,7 @@ async function startServer() {
 
   app.get('/api/monitoring/live-view/request', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user!.uid;
       const [sessionSnap, consentSnap] = await Promise.all([
         adminDb.collection('monitoringLiveSessions').doc(uid).get(),
@@ -1238,6 +1240,7 @@ async function startServer() {
 
   app.post('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = req.user!.uid;
       const sessionRef = adminDb.collection('monitoringLiveSessions').doc(uid);
       const sessionSnap = await sessionRef.get();
@@ -1282,6 +1285,7 @@ async function startServer() {
 
   app.get('/api/monitoring/live-view/frame', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!req.user?.emailVerified) { res.status(403).json({ error: 'Verified email required.' }); return; }
       const uid = String(req.query.uid || '').trim();
       const [roleSnap, sessionSnap] = await Promise.all([
         adminDb.collection('roles').doc(req.user!.uid).get(),
