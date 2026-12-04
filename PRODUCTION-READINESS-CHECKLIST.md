@@ -41,13 +41,13 @@ Use a consenting test employee account and a test device:
 
 ## 4. Backup and restore
 
-Important current limitation: the current backup stores Firestore documents and a Storage object manifest (file path, size, MIME type, timestamp). It does **not** archive the actual bytes of employee-uploaded Storage files. A successful manifest must not be treated as a complete Storage backup.
+The backup path now copies actual Firebase Storage object bytes into a per-backup `backups/{backupId}/storage/` prefix and stores the original-to-archive paths in the checksummed manifest. Restore copies those objects back, and retention/manual deletion removes the associated archive objects. This is implemented in code, but still requires a production-like emulator test and a disposable-project restore test before it is certified.
 
 Before production restore is certified:
 1. Create a manual Firestore backup and download the JSON archive.
 2. Verify SHA-256 and preview the restore diff.
 3. Restore only into a disposable test project/database first; verify document counts and key fields.
-4. Add and test a separate object-copy/archive strategy for Storage file contents and a matching restore path.
+4. Test the implemented object-copy/archive strategy for Storage file contents and its matching restore path.
 5. Verify retention cleanup removes both archive and any associated object copies.
 6. Never test restore against production data without a separately approved maintenance window and a verified pre-restore backup.
 
