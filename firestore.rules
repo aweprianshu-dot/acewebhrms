@@ -235,7 +235,7 @@ service cloud.firestore {
 
     function isValidAttendanceRecord(data) {
       return data.keys().hasAll(['id', 'uid', 'employeeId', 'employeeName', 'departmentId', 'date', 'status', 'breakMinutes', 'workingMinutes', 'isLate', 'isEarlyDeparture', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'uid', 'employeeId', 'employeeName', 'departmentId', 'date', 'checkInTime', 'checkOutTime', 'lunchStartTime', 'lunchEndTime', 'actualLunchMinutes', 'breakMinutes', 'workingMinutes', 'lateMinutes', 'latePenaltyDays', 'earlyDepartureMinutes', 'officeTimezone', 'correctionId', 'status', 'isLate', 'isEarlyDeparture', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'employeeId', 'employeeName', 'departmentId', 'date', 'checkInTime', 'checkOutTime', 'lunchStartTime', 'lunchEndTime', 'actualLunchMinutes', 'breakMinutes', 'workingMinutes', 'lateMinutes', 'latePenaltyDays', 'earlyDepartureMinutes', 'overtimeMinutes', 'scheduledShiftMinutes', 'expectedShiftEndAt', 'isNightShift', 'officeTimezone', 'correctionId', 'status', 'isLate', 'isEarlyDeparture', 'notes', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.uid)
         && data.employeeId is string && data.employeeId.size() <= 128
@@ -255,6 +255,10 @@ service cloud.firestore {
         && (!('lateMinutes' in data) || (data.lateMinutes is number && data.lateMinutes >= 0 && data.lateMinutes <= 1440))
         && (!('latePenaltyDays' in data) || (data.latePenaltyDays is number && data.latePenaltyDays >= 0 && data.latePenaltyDays <= 1))
         && (!('earlyDepartureMinutes' in data) || (data.earlyDepartureMinutes is number && data.earlyDepartureMinutes >= 0 && data.earlyDepartureMinutes <= 1440))
+        && (!('overtimeMinutes' in data) || (data.overtimeMinutes is number && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 1440))
+        && (!('scheduledShiftMinutes' in data) || (data.scheduledShiftMinutes is number && data.scheduledShiftMinutes >= 0 && data.scheduledShiftMinutes <= 1440))
+        && (!('expectedShiftEndAt' in data) || (data.expectedShiftEndAt is string && data.expectedShiftEndAt.size() <= 40))
+        && (!('isNightShift' in data) || data.isNightShift is bool)
         && (!('officeTimezone' in data) || (data.officeTimezone is string && data.officeTimezone.size() <= 80))
         && (!('correctionId' in data) || (data.correctionId is string && data.correctionId.size() <= 128))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
