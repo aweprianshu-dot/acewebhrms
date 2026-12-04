@@ -117,6 +117,10 @@ test('Live Express backend API connectivity, optional integrations, and attendan
   assert.equal(health.firestoreDatabaseId, 'ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192');
   assert.equal(typeof health.serviceAccountConfigured, 'boolean');
   assert.equal(typeof health.adminFirestoreConnected, 'boolean');
+  assert.equal(health.status, health.adminFirestoreConnected ? 'ok' : 'degraded');
+  assert.equal(typeof health.storageBucketConfigured, 'boolean');
+  assert.equal(typeof health.storageBucketAccessible, 'boolean');
+  assert.ok(['ok', 'not_configured', 'permission_denied', 'error'].includes(String(health.storageBucketStatus)));
 
   const timeRes = await fetch('http://127.0.0.1:3000/api/time');
   assert.equal(timeRes.status, 200);
