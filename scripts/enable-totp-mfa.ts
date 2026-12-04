@@ -30,6 +30,7 @@ const app = getApps()[0] || initializeApp({
 
 await getAuth(app).projectConfigManager().updateProjectConfig({
   multiFactorConfig: {
+    state: 'ENABLED',
     providerConfigs: [{
       state: 'ENABLED',
       totpProviderConfig: { adjacentIntervals: 5 },
