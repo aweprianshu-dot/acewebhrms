@@ -1,6 +1,5 @@
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { auth, db, storage, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { NotificationItem, UserRole } from '../types/hrms';
 
 export function makeId(prefix = 'id'): string {
@@ -209,9 +208,19 @@ export async function dispatchNotification(params: {
   return emailResult;
 }
 
+/** Uploads a file to the HRMS server's own storage and returns a signed download URL. */
 export async function uploadToStorage(folder: string, file: File): Promise<string> {
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storageRef = ref(storage, `${folder}/${Date.now()}_${safeName}`);
-  await uploadBytes(storageRef, file);
-  return getDownloadURL(storageRef);
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Please sign in again before uploading files.');
+  const qs = new URLSearchParams({ folder, name: file.name });
+  const res = await fetch(`/api/files/upload?${qs.toString()}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+  if (!res.ok || typeof data.url !== 'string') {
+    throw new ApiError(data.error || `File upload failed (${res.status})`, res.status, false, '/api/files/upload');
+  }
+  return data.url;
 }
