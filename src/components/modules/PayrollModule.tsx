@@ -657,7 +657,7 @@ export const PayrollModule: React.FC = () => {
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => generatePayslipPdf(ps, companySettings.companyName, companySettings.address)}
+                          onClick={() => { void generatePayslipPdf(ps, companySettings.companyName, companySettings.address).catch((error: unknown) => setErrMsg(error instanceof Error ? error.message : 'Payslip PDF download failed.')); }}
                           className="ace-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium"
                         >
                           <Download className="w-3 h-3" />
