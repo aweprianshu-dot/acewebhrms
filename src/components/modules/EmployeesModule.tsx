@@ -244,6 +244,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       ? (teamId.trim() || `team_${cleanTeamName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`.slice(0, 64))
       : '';
 
+    let saveStage = 'uploading employee documents';
     try {
       const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`documents/${firebaseUser.uid}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
       if (editingEmp) {
@@ -453,8 +454,10 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
           updatedAt: serverTimestamp(),
         });
 
+        saveStage = 'committing employee, directory, salary, invitation and onboarding records';
         await batch.commit();
 
+        saveStage = 'writing employee-created audit log';
         await writeAuditLog({
           actorUid: firebaseUser.uid,
           actorEmail: firebaseUser.email || '',
@@ -493,7 +496,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
         }
       }
     } catch (err) {
-      console.error('Employee save failed:', err);
+      console.error(`Employee save failed during stage: ${saveStage}`, err);
       const raw = err instanceof Error ? err.message : String(err);
       let readable = raw;
       try {
@@ -502,8 +505,8 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       } catch {
         // Keep original error text if it isn't JSON.
       }
-      setStatusMsg(`Employee save failed: ${readable}`);
-      window.alert(`Employee details were NOT saved.\n\nReason: ${readable}\n\nCheck Firestore permissions/rules and required fields, then retry.`);
+      setStatusMsg(`Employee save failed during ${saveStage}: ${readable}`);
+      window.alert(`Employee save failed during: ${saveStage}.\n\nReason: ${readable}\n\nIf this happened after the records were committed, check the Employees list before retrying to avoid creating a duplicate.`);
     } finally {
       setSaving(false);
     }
