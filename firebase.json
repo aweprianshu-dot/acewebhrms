@@ -1,10 +1,6 @@
 {
   "firestore": [
     {
-      "database": "(default)",
-      "rules": "firestore.rules"
-    },
-    {
       "database": "ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192",
       "rules": "firestore.rules"
     }
