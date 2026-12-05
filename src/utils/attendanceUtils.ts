@@ -67,7 +67,7 @@ export function resolveWorkPolicy(policy: WorkPolicySettings): Required<
     lateMarksThreshold: policy.lateMarksThreshold ?? 3,
     lateMarksAction: policy.lateMarksAction ?? 'half_day',
     officeTimezone: configuredTimezone === 'Asia/Calcutta' ? 'Asia/Kolkata' : configuredTimezone,
-    weeklyOffs: policy.weeklyOffs || ['Saturday', 'Sunday'],
+    weeklyOffs: policy.weeklyOffs || ['Second Saturday', 'Sunday'],
   };
 }
 

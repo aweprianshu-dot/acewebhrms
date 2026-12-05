@@ -529,7 +529,7 @@ export const AttendanceModule: React.FC = () => {
         graceMinutes: Number(shiftGrace) || 15,
         breakMinutes: Number(shiftBreak) || 45,
         timezone: shiftTimezone,
-        weeklyOffs: workPolicy.weeklyOffs || ['Saturday', 'Sunday'],
+        weeklyOffs: workPolicy.weeklyOffs || ['Second Saturday', 'Sunday'],
         isDefault: shiftTemplates.length === 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
