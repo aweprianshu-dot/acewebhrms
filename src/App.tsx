@@ -111,22 +111,8 @@ const WorkspaceShell: React.FC = () => {
     return () => clearTimeout(timer);
   }, []);
 
-  // Security: end an authenticated session after 30 minutes without user activity.
-  useEffect(() => {
-    if (!firebaseUser) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const resetIdleTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => { void logout(); }, 30 * 60 * 1000);
-    };
-    const events: (keyof WindowEventMap)[] = ['pointerdown','keydown','mousemove','touchstart','scroll'];
-    events.forEach((eventName) => window.addEventListener(eventName, resetIdleTimer, { passive: true }));
-    resetIdleTimer();
-    return () => {
-      clearTimeout(timer);
-      events.forEach((eventName) => window.removeEventListener(eventName, resetIdleTimer));
-    };
-  }, [firebaseUser, logout]);
+  // Keep authenticated users signed in until they explicitly choose Sign Out.
+  // Firebase Auth persists the browser session; do not force logout on inactivity.
 
   // Adjust default landing tab when role resolves
   useEffect(() => {
