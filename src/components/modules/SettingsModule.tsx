@@ -1357,9 +1357,9 @@ export const SettingsModule: React.FC = () => {
             </label>
 
             <div className="mt-4">
-              <div className="text-[#A1A1AA] mb-2">Weekly Off Days (Saturday and Sunday are selected by default)</div>
+              <div className="text-[#A1A1AA] mb-2">Weekly Off Days (Second Saturday and Sunday are selected by default)</div>
               <div className="flex flex-wrap gap-2">
-                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => (
+                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Second Saturday', 'Sunday'].map((day) => (
                   <button
                     key={day}
                     type="button"
@@ -1370,7 +1370,7 @@ export const SettingsModule: React.FC = () => {
                         : 'bg-[#0B0D12] border-[#292D36] text-[#A1A1AA] hover:text-[#FFFFFF]'
                     }`}
                   >
-                    {day === 'Saturday' ? 'Every Saturday' : day}
+                    {day}
                   </button>
                 ))}
               </div>
