@@ -1681,7 +1681,7 @@ export const SettingsModule: React.FC = () => {
               </div>
             )}
             <div className="space-y-2 p-4 rounded-xl bg-[#1B1F28] border border-[#292D36]">
-              <div className="font-semibold text-[#FFFFFF]">SMTP Email Delivery Test</div>
+              <div className="font-semibold text-[#FFFFFF]">Email Provider Delivery Test</div>
               <input
                 type="email"
                 value={testEmailTo}
@@ -1746,7 +1746,7 @@ export const SettingsModule: React.FC = () => {
                 <span className="font-mono text-[#FFFFFF]">{deployInfo?.firestoreDatabaseId || 'ai-studio-workflowosaceweb-f23bec09-9afb-4a68-8d35-a438d22d2192'}</span>
               </div>
               <div className="p-3.5 rounded-xl bg-[#0B0D12] border border-[#292D36] flex items-center justify-between gap-4">
-                <span className="text-[#A1A1AA] flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> SMTP Email Provider (Optional)</span>
+                <span className="text-[#A1A1AA] flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> Email Provider (Optional)</span>
                 <span className={deployInfo?.smtpConfigured ? 'text-emerald-400 font-medium' : 'text-[#A1A1AA] font-medium'}>
                   {deployInfo?.smtpConfigured ? 'Configured & Active' : 'Not Configured (In-app notifications active)'}
                 </span>
@@ -1755,7 +1755,7 @@ export const SettingsModule: React.FC = () => {
             <div className="text-[#A1A1AA] leading-relaxed space-y-1.5">
               <p className="text-[#FFFFFF] font-medium">Production Readiness Notes:</p>
               <p>1. In development and staging, ACE HRMS automatically uses your current application URL and Firebase real-time in-app/popup notifications without requiring SMTP or custom domain setup.</p>
-              <p>2. When ready for production, you can optionally set <code className="text-[#FF6A33]">CUSTOM_DOMAIN</code> and <code className="text-[#FF6A33]">SMTP_HOST / SMTP_USER / SMTP_PASS</code> environment variables and authorize the custom domain in Firebase Authentication.</p>
+              <p>2. For production email, configure <code className="text-[#FF6A33]">RESEND_API_KEY</code> and <code className="text-[#FF6A33]">RESEND_FROM</code> (verified sender), or <code className="text-[#FF6A33]">SMTP_HOST / SMTP_USER / SMTP_PASS</code> plus optional <code className="text-[#FF6A33]">SMTP_FROM</code>. Set <code className="text-[#FF6A33]">CUSTOM_DOMAIN</code> and authorize the domain in Firebase Authentication when using a custom sign-in domain.</p>
             </div>
           </div>
 

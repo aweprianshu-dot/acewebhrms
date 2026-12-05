@@ -129,10 +129,10 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
 }
 
 function isSmtpConfigured(): boolean {
-  return Boolean(
-    process.env.RESEND_API_KEY?.trim() ||
-    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
-  );
+  const resendSender = process.env.RESEND_FROM?.trim() || process.env.SMTP_FROM?.trim() || process.env.SMTP_USER?.trim();
+  const resendConfigured = Boolean(process.env.RESEND_API_KEY?.trim() && resendSender);
+  const smtpConfigured = Boolean(process.env.SMTP_HOST?.trim() && process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim());
+  return resendConfigured || smtpConfigured;
 }
 
 function isPermissionDeniedError(error: unknown): boolean {
@@ -168,7 +168,7 @@ async function sendSystemEmailIfConfigured(params: {
     return {
       delivered: false,
       configured: false,
-      reason: 'SMTP server credentials (SMTP_HOST, SMTP_USER, SMTP_PASS) are not configured. In-app notification saved.',
+      reason: 'Email provider is not configured. Set RESEND_API_KEY and RESEND_FROM (or SMTP_FROM), or configure SMTP_HOST, SMTP_USER and SMTP_PASS. In-app notification saved.',
     };
   }
   const cleanTo = params.to.trim();
