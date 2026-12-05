@@ -115,7 +115,7 @@ const defaultWorkPolicy: WorkPolicySettings = {
   lateMarksThreshold: 3,
   lateMarksAction: 'half_day',
   officeTimezone: typeof Intl !== 'undefined' ? (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Calcutta' ? 'Asia/Kolkata' : Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Kolkata' : 'Asia/Kolkata',
-  weeklyOffs: ['Saturday', 'Sunday'],
+  weeklyOffs: ['Second Saturday', 'Sunday'],
 };
 
 const defaultPayrollConfig: PayrollConfigSettings = {
@@ -452,9 +452,9 @@ export const HrmsDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
     listenSettingDoc<WorkPolicySettings>('workPolicy', (savedPolicy) => {
       const savedOffs = savedPolicy.weeklyOffs || [];
-      const normalizedOffs = savedOffs.includes('Second Saturday')
-        ? ['Saturday', 'Sunday']
-        : (savedOffs.length ? savedOffs : defaultWorkPolicy.weeklyOffs);
+      const normalizedOffs = savedOffs.length
+        ? savedOffs.map((day) => (day === 'Saturday' ? 'Second Saturday' : day))
+        : defaultWorkPolicy.weeklyOffs;
       setWorkPolicy({ ...defaultWorkPolicy, ...savedPolicy, weeklyOffs: normalizedOffs });
     });
     listenSettingDoc<PayrollConfigSettings>('payrollConfig', (data) =>
