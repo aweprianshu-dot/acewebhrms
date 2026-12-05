@@ -248,6 +248,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       const uploadedHrDocuments = await Promise.all(hrDocumentFiles.map(async (file) => ({ fileName: file.name, fileSize: file.size, fileUrl: await uploadToStorage(`documents/${firebaseUser.uid}`, file), uploadedByUid: firebaseUser.uid, uploadedAt: new Date().toISOString() })));
       if (editingEmp) {
         const batch = writeBatch(db);
+        const existingSalary = salaries.find((salary) => salary.employeeId === editingEmp.id);
         batch.update(doc(db, 'employees', editingEmp.id), {
           fullName: fullName.trim(),
           avatarUrl,
@@ -303,7 +304,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
             overtimeHourlyRate: Number(overtimeHourlyRate) || 0,
             effectiveFrom: joiningDate,
             updatedByUid: firebaseUser.uid,
-            createdAt: serverTimestamp(),
+            createdAt: existingSalary?.createdAt || serverTimestamp(),
             updatedAt: serverTimestamp(),
           },
           { merge: true }
