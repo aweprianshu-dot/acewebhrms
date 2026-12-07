@@ -571,8 +571,8 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       invites.docs.forEach((item) => batch.delete(item.ref));
       onboardingCases.docs.forEach((item) => batch.delete(item.ref));
 
-      if (emp.uid) {
-        // Preserve the authentication account, but revoke HRMS access.
+      if (emp.uid && emp.uid !== firebaseUser.uid) {
+        // Preserve the authentication account and never deactivate the currently signed-in Super Admin.
         batch.update(doc(db, 'roles', emp.uid), {
           status: 'inactive',
           updatedAt: serverTimestamp(),
