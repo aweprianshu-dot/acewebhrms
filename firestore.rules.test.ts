@@ -158,8 +158,8 @@ assert.ok(attendanceValidator[1].includes('data.overtimeMinutes >= 0'), 'Overtim
 
 // 8. Verify Team Lead announcement scoping, Tasks timer/comment/attachment allowlist, and confirmed owner email
 assert.ok(
-  rulesContent.includes("request.auth.token.email == 'awe.prianshu@gmail.com'"),
-  'Bootstrapped owner email must match awe.prianshu@gmail.com',
+  rulesContent.includes("request.auth.token.email in ['awe.prianshu@gmail.com', 'awe.priyanshu@gmail.com']"),
+  'Bootstrapped owner allowlist must include the configured Super Admin email',
 );
 assert.ok(
   rulesContent.includes('canReadAnnouncement(resource.data)') &&
