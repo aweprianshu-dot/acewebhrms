@@ -910,9 +910,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const effectiveRole: UserRole =
-    roleAssignment?.role ||
-    (firebaseUser?.email?.toLowerCase() === 'awe.prianshu@gmail.com' && firebaseUser.emailVerified ? 'super_admin' : 'employee');
+  const isBootstrapSuperAdmin =
+    Boolean(firebaseUser?.emailVerified) &&
+    ['awe.prianshu@gmail.com', 'awe.priyanshu@gmail.com'].includes(firebaseUser?.email?.toLowerCase() || '');
+
+  const effectiveRole: UserRole = isBootstrapSuperAdmin ? 'super_admin' : (roleAssignment?.role || 'employee');
 
   const needsEmailVerification = Boolean(firebaseUser && !firebaseUser.emailVerified);
   const isPendingApproval = Boolean(
