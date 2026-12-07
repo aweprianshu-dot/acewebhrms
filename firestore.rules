@@ -37,7 +37,7 @@ service cloud.firestore {
     }
 
     function isBootstrappedOwner() {
-      return isVerified() && request.auth.token.email == 'awe.prianshu@gmail.com';
+      return isVerified() && request.auth.token.email in ['awe.prianshu@gmail.com', 'awe.priyanshu@gmail.com'];
     }
 
     function hasRoleDoc() {
