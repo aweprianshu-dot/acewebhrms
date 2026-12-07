@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  collection,
   doc,
+  getDocs,
+  query,
+  where,
   updateDoc,
   writeBatch,
   serverTimestamp,
@@ -17,6 +21,7 @@ import {
   Wallet,
   Upload,
   Download,
+  Trash2,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -546,6 +551,50 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
     }
   };
 
+  const deleteEmployee = async (emp: EmployeeProfile) => {
+    if (effectiveRole !== 'super_admin' || !firebaseUser) return;
+    const confirmed = window.confirm(
+      `Permanently delete ${emp.fullName} (${emp.employeeCode}) and related HR records? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'employees', emp.id));
+      batch.delete(doc(db, 'directory', emp.id));
+      batch.delete(doc(db, 'salaries', emp.id));
+
+      const [invites, onboardingCases] = await Promise.all([
+        getDocs(query(collection(db, 'invitations'), where('employeeId', '==', emp.id))),
+        getDocs(query(collection(db, 'onboarding'), where('employeeId', '==', emp.id))),
+      ]);
+      invites.docs.forEach((item) => batch.delete(item.ref));
+      onboardingCases.docs.forEach((item) => batch.delete(item.ref));
+
+      if (emp.uid) {
+        // Preserve the authentication account, but revoke HRMS access.
+        batch.update(doc(db, 'roles', emp.uid), {
+          status: 'inactive',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      await writeAuditLog({
+        actorUid: firebaseUser.uid,
+        actorEmail: firebaseUser.email || '',
+        actorRole: effectiveRole,
+        action: 'EMPLOYEE_DELETED',
+        targetCollection: 'employees',
+        targetId: emp.id,
+        summary: `Permanently deleted employee ${emp.fullName} (${emp.employeeCode}) and related HR records`,
+      });
+      window.alert(`Employee ${emp.fullName} and related HR records were deleted.`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      window.alert(`Employee could not be deleted. Reason: ${message}`);
+    }
+  };
+
   const viewingSalary = viewingEmp ? salaries.find((s) => s.employeeId === viewingEmp.id) : null;
 
   return (
@@ -778,6 +827,16 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
                             >
                               <Power className="w-4 h-4" />
                             </button>
+                            {effectiveRole === 'super_admin' && (
+                              <button
+                                type="button"
+                                onClick={() => void deleteEmployee(emp)}
+                                className="p-1.5 text-[#A1A1AA] hover:text-red-400 rounded-lg hover:bg-[#1B1F28]"
+                                title="Permanently delete employee"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
