@@ -419,6 +419,7 @@ function createAgentController(deps) {
   function getStatus() {
     const { minMinutes, maxMinutes } = resolvePolicyTiming(lastState);
     return {
+      running,
       state: running ? (lastState?.state || 'starting') : 'paused',
       message: running ? 'Agent is running.' : 'Agent is stopped.',
       detail: lastState?.detail || '',
