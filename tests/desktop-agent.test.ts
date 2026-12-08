@@ -37,11 +37,9 @@ test('desktop agent rejects unverified emails and unavailable OS secureStorage',
     isEncryptionAvailable: () => true,
     encryptString: (s: string) => Buffer.from(s, 'utf8'),
     decryptString: (b: Buffer) => b.toString('utf8'),
-    fetchImpl: async () =>
-      new Response(
-        JSON.stringify({ emailVerified: false, refreshToken: 'rt', idToken: 'it', expiresIn: '3600' }),
-        { status: 200 }
-      ),
+    fetchImpl: async (url: string) => url.includes('signInWithPassword')
+      ? new Response(JSON.stringify({ refreshToken: 'rt', idToken: 'it', expiresIn: '3600' }), { status: 200 })
+      : new Response(JSON.stringify({ users: [{ emailVerified: false }] }), { status: 200 }),
     captureScreenshot: async () => Buffer.from('png'),
     getActiveWindow: async () => ({ owner: { name: 'Code' }, title: 'main.cjs' }),
     getIdleSeconds: () => 5,
@@ -58,11 +56,9 @@ test('desktop agent rejects unverified emails and unavailable OS secureStorage',
     isEncryptionAvailable: () => false,
     encryptString: (s: string) => Buffer.from(s, 'utf8'),
     decryptString: (b: Buffer) => b.toString('utf8'),
-    fetchImpl: async () =>
-      new Response(
-        JSON.stringify({ emailVerified: true, refreshToken: 'rt', idToken: 'it', expiresIn: '3600' }),
-        { status: 200 }
-      ),
+    fetchImpl: async (url: string) => url.includes('signInWithPassword')
+      ? new Response(JSON.stringify({ refreshToken: 'rt', idToken: 'it', expiresIn: '3600' }), { status: 200 })
+      : new Response(JSON.stringify({ users: [{ emailVerified: true }] }), { status: 200 }),
     captureScreenshot: async () => Buffer.from('png'),
     getActiveWindow: async () => null,
     getIdleSeconds: () => 0,
@@ -103,10 +99,10 @@ test('desktop agent runs complete consent -> check-in wait -> active capture -> 
         throw new Error('ECONNREFUSED');
       }
       if (url.includes('signInWithPassword')) {
-        return new Response(
-          JSON.stringify({ emailVerified: true, refreshToken: 'rt_1', idToken: 'id_1', expiresIn: '3600' }),
-          { status: 200 }
-        );
+        return new Response(JSON.stringify({ refreshToken: 'rt_1', idToken: 'id_1', expiresIn: '3600' }), { status: 200 });
+      }
+      if (url.includes('accounts:lookup')) {
+        return new Response(JSON.stringify({ users: [{ emailVerified: true }] }), { status: 200 });
       }
       if (url.endsWith('/api/monitoring/consent')) {
         return new Response(JSON.stringify({ success: true }), { status: 200 });
@@ -247,9 +243,11 @@ test('desktop agent sends Firebase verification email when password login succee
       calls.push({ url, body });
       if (url.includes('signInWithPassword')) {
         return new Response(JSON.stringify({
-          emailVerified: false, idToken: 'unverified-id-token',
-          refreshToken: 'refresh-token', expiresIn: '3600',
+          idToken: 'unverified-id-token', refreshToken: 'refresh-token', expiresIn: '3600',
         }), { status: 200 });
+      }
+      if (url.includes('accounts:lookup')) {
+        return new Response(JSON.stringify({ users: [{ emailVerified: false }] }), { status: 200 });
       }
       if (url.includes('sendOobCode')) {
         return new Response(JSON.stringify({ email: 'employee@example.com' }), { status: 200 });
@@ -268,4 +266,35 @@ test('desktop agent sends Firebase verification email when password login succee
     && call.body.requestType === 'VERIFY_EMAIL'
     && call.body.idToken === 'unverified-id-token'));
   assert.equal(ctrl.getStatus().authenticated, false);
+});
+
+
+test('desktop agent trusts accounts:lookup emailVerified flag and does not resend verification for a verified account', async () => {
+  const calls: string[] = [];
+  const ctrl = createAgentController({
+    firebaseApiKey: 'test-key',
+    readAuthBytes: () => null,
+    writeAuthBytes: () => {},
+    isEncryptionAvailable: () => true,
+    encryptString: (s: string) => Buffer.from(s, 'utf8'),
+    decryptString: (b: Buffer) => b.toString('utf8'),
+    fetchImpl: async (url: string) => {
+      calls.push(url);
+      if (url.includes('signInWithPassword')) {
+        return new Response(JSON.stringify({ idToken: 'verified-id-token', refreshToken: 'verified-refresh', expiresIn: '3600' }), { status: 200 });
+      }
+      if (url.includes('accounts:lookup')) {
+        return new Response(JSON.stringify({ users: [{ email: 'awe.prianshu@gmail.com', emailVerified: true }] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    },
+    captureScreenshot: async () => Buffer.from('png'),
+    getActiveWindow: async () => null,
+    getIdleSeconds: () => 0,
+  });
+  const result = await ctrl.login({ email: 'awe.prianshu@gmail.com', password: 'Password123!' });
+  assert.equal(result.success, true);
+  assert.ok(calls.some((url) => url.includes('accounts:lookup')));
+  assert.ok(!calls.some((url) => url.includes('sendOobCode')));
+  assert.equal(ctrl.getStatus().authenticated, true);
 });
