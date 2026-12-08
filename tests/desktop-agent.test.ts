@@ -231,3 +231,41 @@ test('desktop agent clears an invalid saved Firebase refresh token and requests 
   assert.equal(statuses.at(-1)?.state, 'auth_required');
   assert.match(statuses.at(-1)?.message || '', /sign in again/i);
 });
+
+
+test('desktop agent sends Firebase verification email when password login succeeds but email is unverified', async () => {
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const ctrl = createAgentController({
+    firebaseApiKey: 'test-key',
+    readAuthBytes: () => null,
+    writeAuthBytes: () => {},
+    isEncryptionAvailable: () => true,
+    encryptString: (s: string) => Buffer.from(s, 'utf8'),
+    decryptString: (b: Buffer) => b.toString('utf8'),
+    fetchImpl: async (url: string, opts?: RequestInit) => {
+      const body = opts?.body && typeof opts.body === 'string' ? JSON.parse(opts.body) : {};
+      calls.push({ url, body });
+      if (url.includes('signInWithPassword')) {
+        return new Response(JSON.stringify({
+          emailVerified: false, idToken: 'unverified-id-token',
+          refreshToken: 'refresh-token', expiresIn: '3600',
+        }), { status: 200 });
+      }
+      if (url.includes('sendOobCode')) {
+        return new Response(JSON.stringify({ email: 'employee@example.com' }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    },
+    captureScreenshot: async () => Buffer.from('png'),
+    getActiveWindow: async () => null,
+    getIdleSeconds: () => 0,
+  });
+  const result = await ctrl.login({ email: 'employee@example.com', password: 'Password123!' });
+  assert.equal(result.success, false);
+  assert.equal(result.verificationSent, true);
+  assert.match(result.error || '', /sent a verification link/i);
+  assert.ok(calls.some((call) => call.url.includes('sendOobCode')
+    && call.body.requestType === 'VERIFY_EMAIL'
+    && call.body.idToken === 'unverified-id-token'));
+  assert.equal(ctrl.getStatus().authenticated, false);
+});
