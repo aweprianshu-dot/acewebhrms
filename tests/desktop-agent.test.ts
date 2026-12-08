@@ -9,10 +9,12 @@ const {
   computeActivityPercent,
   computeCaptureDelayMs,
   validateApiBase,
+  DEFAULT_API_BASE,
   createAgentController,
 } = require('../desktop-agent/agent-core.cjs');
 
 test('desktop agent validates server URLs, capture random intervals, and idle activity scoring', () => {
+  assert.equal(DEFAULT_API_BASE, 'https://hr.acewebexperts.in');
   assert.equal(validateApiBase('https://hrms.acewebexperts.com/dashboard'), 'https://hrms.acewebexperts.com');
   assert.throws(() => validateApiBase('ftp://invalid.local'), /HTTP or HTTPS/);
 
@@ -137,6 +139,7 @@ test('desktop agent runs complete consent -> check-in wait -> active capture -> 
   const loginRes = await ctrl.login({ email: 'alice@acewebexperts.com', password: 'Password@123' });
   assert.equal(loginRes.success, true);
 
+  assert.equal(ctrl.getStatus().apiBase, DEFAULT_API_BASE);
   const deniedConsent = await ctrl.acceptConsent(false);
   assert.equal(deniedConsent.success, false);
 
