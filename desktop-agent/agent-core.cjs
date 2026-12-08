@@ -171,7 +171,25 @@ function createAgentController(deps) {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.error?.message || 'Sign-in failed.');
-      if (!data.emailVerified) throw new Error('Verify your work email before enabling monitoring.');
+      if (!data.emailVerified) {
+        const verificationResponse = await fetchImpl(
+          `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${firebaseApiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: data.idToken }),
+          }
+        );
+        const verificationData = await verificationResponse.json().catch(() => ({}));
+        if (!verificationResponse.ok) {
+          throw new Error(verificationData.error?.message || 'Could not send the verification email. Please contact HR.');
+        }
+        return {
+          success: false,
+          verificationSent: true,
+          error: 'Your work email is not verified. We sent a verification link to your inbox. Check Spam/Junk too, verify it, then sign in again.',
+        };
+      }
       refreshToken = data.refreshToken;
       idToken = data.idToken;
       tokenExpiresAt = nowMs() + Number(data.expiresIn || 3600) * 1000;
