@@ -123,7 +123,7 @@ jobs:
       - name: Upload build artifact for backup
         uses: actions/upload-artifact@v4
         with:
-          name: ACE-HRMS-Monitoring-Agent-Windows-1.0.7
+          name: ACE-HRMS-Monitoring-Agent-Windows-${{ github.run_number }}
           path: |
             desktop-agent/dist/*.exe
             desktop-agent/dist/latest.yml
