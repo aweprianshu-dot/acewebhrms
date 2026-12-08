@@ -613,11 +613,46 @@ function minutesOfDay(value: string | undefined, fallback: number): number {
   return h * 60 + m;
 }
 async function loadActiveEmployee(uid: string, email?: string) {
-  const roleSnap = await adminDb.collection('roles').doc(uid).get();
-  const isBootstrapOwner = email === 'awe.prianshu@gmail.com';
-  const roleData = roleSnap.data();
+  let roleSnap = await adminDb.collection('roles').doc(uid).get();
+  let roleData = roleSnap.data();
+  const isBootstrapOwner = String(email || '').toLowerCase() === 'awe.prianshu@gmail.com';
+
+  // Match the web app's legacy-role recovery for employees whose active role
+  // document was created under an older document ID instead of their Firebase UID.
+  if (!roleSnap.exists && email && !isBootstrapOwner) {
+    const emailCandidates = [...new Set([email, email.toLowerCase()])];
+    const legacyRoleResults = await Promise.all(
+      emailCandidates.map((candidateEmail) =>
+        adminDb.collection('roles').where('email', '==', candidateEmail).get()
+      )
+    );
+    const legacyRoleDoc = legacyRoleResults
+      .flatMap((snapshot) => snapshot.docs)
+      .find((doc) => {
+        const data = doc.data();
+        return doc.id !== uid &&
+          data.uid === doc.id &&
+          String(data.email || '').toLowerCase() === email.toLowerCase() &&
+          data.status === 'active' &&
+          ['employee', 'team_lead', 'dept_manager', 'hr_manager', 'super_admin'].includes(String(data.role));
+      });
+
+    if (legacyRoleDoc) {
+      const legacyData = legacyRoleDoc.data();
+      await adminDb.collection('roles').doc(uid).set({
+        ...legacyData,
+        uid,
+        email,
+        legacyRoleDocId: legacyRoleDoc.id,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      roleSnap = await adminDb.collection('roles').doc(uid).get();
+      roleData = roleSnap.data();
+    }
+  }
+
   if (!isBootstrapOwner && (!roleSnap.exists || roleData?.status !== 'active')) {
-    throw new Error('Active HRMS membership required.');
+    throw new Error('No active HRMS role is linked to this verified work email. Ask HR to check the employee invitation and role assignment.');
   }
   let employeeSnap = await adminDb.collection('employees').where('uid', '==', uid).limit(1).get();
   if (employeeSnap.empty && email) employeeSnap = await adminDb.collection('employees').where('email', '==', email).limit(1).get();
