@@ -59,7 +59,8 @@ function createAgentController(deps) {
     agentVersion = '1.0.5',
   } = deps;
 
-  let apiBase = 'http://localhost:3000';
+  const DEFAULT_API_BASE = 'https://hr.acewebexperts.in';
+  let apiBase = DEFAULT_API_BASE;
   let refreshToken = '';
   let idToken = '';
   let tokenExpiresAt = 0;
@@ -92,7 +93,7 @@ function createAgentController(deps) {
       const payload = isEncryptionAvailable() ? decryptString(bytes) : bytes.toString('utf8');
       const data = JSON.parse(payload);
       refreshToken = data.refreshToken || '';
-      apiBase = data.apiBase || apiBase;
+      apiBase = data.apiBase ? validateApiBase(data.apiBase) : DEFAULT_API_BASE;
       consentAccepted = data.consentAccepted === true;
     } catch {
       // Ignore unreadable or first-run auth file
@@ -388,6 +389,7 @@ function createAgentController(deps) {
 }
 
 module.exports = {
+  DEFAULT_API_BASE,
   MIN_CAPTURE_DELAY_MS,
   MAX_CAPTURE_DELAY_MS,
   parseIntervalMinutes,
