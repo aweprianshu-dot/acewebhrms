@@ -613,6 +613,7 @@ export const AuthPortal: React.FC = () => {
           )}
 
           {view === 'login' && (
+            <>
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[#F5F5F5] mb-1.5">Work Email</label>
@@ -688,6 +689,7 @@ export const AuthPortal: React.FC = () => {
             <p className="mt-3 text-[11px] leading-relaxed text-center text-[#7D8492]">
               New accounts require HR approval before workspace access.
             </p>
+            </>
           )}
 
           {view === 'forgot' && (
