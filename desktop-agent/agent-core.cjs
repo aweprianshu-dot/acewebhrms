@@ -1,5 +1,6 @@
 const { randomInt } = require('node:crypto');
 
+const DEFAULT_API_BASE = 'https://hr.acewebexperts.in';
 const MIN_CAPTURE_DELAY_MS = 5 * 60 * 1000;
 const MAX_CAPTURE_DELAY_MS = 20 * 60 * 1000;
 
@@ -59,7 +60,6 @@ function createAgentController(deps) {
     agentVersion = '1.0.5',
   } = deps;
 
-  const DEFAULT_API_BASE = 'https://hr.acewebexperts.in';
   let apiBase = DEFAULT_API_BASE;
   let refreshToken = '';
   let idToken = '';
