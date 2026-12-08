@@ -55,7 +55,7 @@ const agent = createAgentController({
 function updateTrayMenu() {
   if (!tray) return;
   const status = agent.getStatus();
-  const running = status.state !== 'paused' && status.state !== 'auth_required';
+  const running = status.running === true;
   tray.setToolTip(running
     ? 'ACE HRMS Monitoring Agent — running in background'
     : 'ACE HRMS Monitoring Agent — stopped');
