@@ -195,3 +195,39 @@ test('desktop agent runs complete consent -> check-in wait -> active capture -> 
   assert.equal(ctrl.getStatus().consentAccepted, false);
   assert.ok(calls.some((c) => c.url.endsWith('/api/monitoring/consent/revoke')));
 });
+
+
+test('desktop agent clears an invalid saved Firebase refresh token and requests email/password sign-in', async () => {
+  let savedBuf: Buffer | null = Buffer.from(JSON.stringify({
+    refreshToken: 'stale-refresh-token',
+    apiBase: 'https://hr.acewebexperts.in',
+    consentAccepted: true,
+  }), 'utf8');
+  const statuses: Array<{ message: string; state: string }> = [];
+  const ctrl = createAgentController({
+    firebaseApiKey: 'test-key',
+    readAuthBytes: () => savedBuf,
+    writeAuthBytes: (buf: Buffer) => { savedBuf = buf; },
+    isEncryptionAvailable: () => true,
+    encryptString: (s: string) => Buffer.from(s, 'utf8'),
+    decryptString: (b: Buffer) => b.toString('utf8'),
+    fetchImpl: async () => new Response(
+      JSON.stringify({ error: { message: 'USER_NOT_FOUND' } }),
+      { status: 400 }
+    ),
+    captureScreenshot: async () => Buffer.from('png'),
+    getActiveWindow: async () => null,
+    getIdleSeconds: () => 0,
+    onStatusUpdate: (s: { message: string; state: string }) => statuses.push(s),
+  });
+  ctrl.loadAuth();
+  assert.equal(ctrl.getStatus().authenticated, true);
+  assert.equal(ctrl.getStatus().consentAccepted, true);
+  ctrl.start({ skipImmediatePoll: true });
+  const result = await ctrl.checkStateAndHeartbeat();
+  assert.equal(result?.ok, false);
+  assert.equal(ctrl.getStatus().authenticated, false);
+  assert.equal(ctrl.getStatus().consentAccepted, false);
+  assert.equal(statuses.at(-1)?.state, 'auth_required');
+  assert.match(statuses.at(-1)?.message || '', /sign in again/i);
+});

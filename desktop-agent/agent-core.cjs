@@ -100,6 +100,20 @@ function createAgentController(deps) {
     }
   }
 
+  function isInvalidAuthSession(error) {
+    const code = String(error?.message || error || '').toUpperCase();
+    return /USER_NOT_FOUND|INVALID_REFRESH_TOKEN|TOKEN_EXPIRED|INVALID_GRANT|CREDENTIAL_TOO_OLD_LOGIN_AGAIN/.test(code);
+  }
+
+  function clearSavedSession() {
+    refreshToken = '';
+    idToken = '';
+    tokenExpiresAt = 0;
+    consentAccepted = false;
+    lastState = null;
+    try { saveAuth(); } catch {}
+  }
+
   async function refreshIdToken(force = false) {
     if (!refreshToken) throw new Error('Sign in to the monitoring agent again.');
     if (!force && idToken && nowMs() < tokenExpiresAt - 120000) return idToken;
@@ -109,7 +123,14 @@ function createAgentController(deps) {
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || 'Session refresh failed.');
+    if (!response.ok) {
+      const authError = new Error(data.error?.message || 'Session refresh failed.');
+      if (isInvalidAuthSession(authError)) {
+        clearSavedSession();
+        throw new Error('Your saved sign-in session is no longer valid. Please sign in again with your HRMS email and password.');
+      }
+      throw authError;
+    }
     idToken = data.id_token;
     refreshToken = data.refresh_token || refreshToken;
     tokenExpiresAt = nowMs() + Number(data.expires_in || 3600) * 1000;
@@ -304,7 +325,12 @@ function createAgentController(deps) {
       }
       return { ok: true, state };
     } catch (error) {
-      publish(error.message || 'Agent is offline.', 'warning');
+      if (isInvalidAuthSession(error) || /saved sign-in session is no longer valid/i.test(String(error?.message || ''))) {
+        clearSavedSession();
+        publish('Your saved sign-in session expired. Sign in again with your HRMS email and password.', 'auth_required');
+      } else {
+        publish(error.message || 'Agent is offline.', 'warning');
+      }
       return { ok: false, error: error.message };
     }
   }

@@ -36,7 +36,17 @@ h1{font-size:21px;margin:0 0 6px}.muted{color:#a1a1aa;font-size:13px;line-height
 </main>
 <script>
 const $=id=>document.getElementById(id);
-function showStatus(s){$('statusText').textContent=s.message||s.state||'Ready';$('status').classList.toggle('on',s.state==='monitoring'||s.state==='live_view');$('detail').textContent=s.detail||'';$('livePolicyBox').classList.toggle('hidden',!s.liveViewPolicyRequired);}
+function showStatus(s){
+ $('statusText').textContent=s.message||s.state||'Ready';
+ $('status').classList.toggle('on',s.state==='monitoring'||s.state==='live_view');
+ $('detail').textContent=s.detail||'';
+ $('livePolicyBox').classList.toggle('hidden',!s.liveViewPolicyRequired);
+ if(s.state==='auth_required'){
+  $('controls').classList.add('hidden');
+  $('loginSection').classList.remove('hidden');
+  $('message').textContent=s.message||'Please sign in again with your HRMS email and password.';
+ }
+}
 $('loginBtn').addEventListener('click',async()=>{
  $('message').textContent='';
  if(!$('consent').checked){$('message').textContent='Please read and accept the monitoring policy first.';return;}
