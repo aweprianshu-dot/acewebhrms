@@ -171,7 +171,24 @@ function createAgentController(deps) {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.error?.message || 'Sign-in failed.');
-      if (!data.emailVerified) {
+
+      // signInWithPassword does not reliably return emailVerified. Read the
+      // authoritative flag from accounts:lookup using the freshly issued ID token.
+      const lookupResponse = await fetchImpl(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseApiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: data.idToken }),
+        }
+      );
+      const lookupData = await lookupResponse.json().catch(() => ({}));
+      if (!lookupResponse.ok) {
+        throw new Error(lookupData.error?.message || 'Could not verify your Firebase account status. Please try again.');
+      }
+      const account = Array.isArray(lookupData.users) ? lookupData.users[0] : null;
+      if (!account) throw new Error('Firebase did not return the signed-in user. Please sign in again.');
+      if (account.emailVerified !== true) {
         const verificationResponse = await fetchImpl(
           `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${firebaseApiKey}`,
           {
